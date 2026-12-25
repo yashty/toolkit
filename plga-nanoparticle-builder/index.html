@@ -138,7 +138,8 @@ input[type=range]::-moz-range-thumb{
 .btn-row{display:flex;gap:8px;flex-wrap:wrap}
 .btn-row .btn{flex:1;min-width:92px}
 
-.seg{display:flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg{display:flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg button{min-width:62px}
 .seg button{
   flex:1;padding:6px 4px;background:var(--surface);border:0;border-right:1px solid var(--line);
   cursor:pointer;font-size:12px;color:var(--muted);
@@ -507,6 +508,8 @@ textarea{
         <button type="button" data-v="packmol" aria-pressed="false">PACKMOL</button>
         <button type="button" data-v="mdp" aria-pressed="false">GROMACS</button>
         <button type="button" data-v="charmm" aria-pressed="false">CHARMM</button>
+        <button type="button" data-v="topol" aria-pressed="false">Topology</button>
+        <button type="button" data-v="mol2" aria-pressed="false">MOL2</button>
       </div>
       <textarea id="out" readonly spellcheck="false" aria-label="Export file contents"></textarea>
       <div class="btn-row">
@@ -1596,7 +1599,188 @@ sphingomyelin-rich raft domains); confirm against your own source before
 you publish. CHARMM-GUI itself builds the all-atom structure.
 `;
 }
+
+/* ───────── topology skeleton ─────────
+   Enumerating bonds, pairs, angles and dihedrals from connectivity is purely
+   mechanical and is done exactly here. Atom types, partial charges and force
+   constants are not: those need CGenFF or Antechamber, and this file leaves
+   them as placeholders rather than guessing values that would look valid. */
+function bondedLists(n, bonds){
+  const adj=Array.from({length:n},()=>[]);
+  bonds.forEach(b=>{ adj[b[0]].push(b[1]); adj[b[1]].push(b[0]); });
+
+  const angles=[];
+  for(let j=0;j<n;j++)
+    for(let a=0;a<adj[j].length;a++)
+      for(let b=a+1;b<adj[j].length;b++)
+        angles.push([adj[j][a], j, adj[j][b]]);
+
+  const seen=new Set(), dih=[];
+  for(const b of bonds){
+    const j=b[0], k=b[1];
+    for(const i of adj[j]){
+      if(i===k) continue;
+      for(const l of adj[k]){
+        if(l===j || l===i) continue;
+        // string key: a numeric one overflows Number.MAX_SAFE_INTEGER for
+        // large molecules and silently collides, dropping real dihedrals
+        const key = i<l ? i+","+j+","+k+","+l : l+","+k+","+j+","+i;
+        if(seen.has(key)) continue;
+        seen.add(key);
+        dih.push([i,j,k,l]);
+      }
+    }
+  }
+
+  // candidates only: an atom with exactly three neighbours may or may not be planar
+  const impr=[];
+  for(let j=0;j<n;j++)
+    if(adj[j].length===3) impr.push([j, adj[j][0], adj[j][1], adj[j][2]]);
+
+  // 1-4 pairs: exactly three bonds apart
+  const pairs=[];
+  for(let i=0;i<n;i++){
+    const d=new Int8Array(n).fill(-1); d[i]=0;
+    const q=[i];
+    while(q.length){
+      const u=q.shift();
+      if(d[u]>=3) continue;
+      for(const v of adj[u]) if(d[v]===-1){ d[v]=d[u]+1; q.push(v); }
+    }
+    for(let j=i+1;j<n;j++) if(d[j]===3) pairs.push([i,j]);
+  }
+  return {angles, dih, impr, pairs};
+}
+
+function topologyBlock(title, resname, names, els, bonds){
+  const n=names.length;
+  const L=bondedLists(n, bonds);
+  const out=[];
+  out.push("[ moleculetype ]");
+  out.push("; name   nrexcl");
+  out.push(resname.padEnd(6)+"  3");
+  out.push("");
+  out.push("[ atoms ]");
+  out.push(";   nr  type  resnr residue  atom   cgnr      charge        mass");
+  for(let i=0;i<n;i++)
+    out.push(String(i+1).padStart(6)+"  XX   "+String(1).padStart(5)+"  "+
+             resname.padEnd(6)+" "+names[i].padEnd(5)+String(i+1).padStart(5)+
+             "       0.000"+(M_HEAVY[els[i]]||12).toFixed(3).padStart(12)+
+             "   ; "+els[i]);
+  out.push("");
+  out.push("[ bonds ]");
+  out.push(";   ai    aj funct");
+  bonds.forEach(b=>out.push(String(b[0]+1).padStart(6)+String(b[1]+1).padStart(6)+"     1"));
+  out.push("");
+  out.push("[ pairs ]");
+  out.push(";   ai    aj funct");
+  L.pairs.forEach(q=>out.push(String(q[0]+1).padStart(6)+String(q[1]+1).padStart(6)+"     1"));
+  out.push("");
+  out.push("[ angles ]");
+  out.push(";   ai    aj    ak funct      ; funct 1 harmonic, 5 for CHARMM Urey-Bradley");
+  L.angles.forEach(a=>out.push(a.map(v=>String(v+1).padStart(6)).join("")+"     1"));
+  out.push("");
+  out.push("[ dihedrals ]   ; proper");
+  out.push(";   ai    aj    ak    al funct      ; funct 9 multiple proper");
+  L.dih.forEach(d=>out.push(d.map(v=>String(v+1).padStart(6)).join("")+"     9"));
+  out.push("");
+  out.push("[ dihedrals ]   ; improper CANDIDATES - keep only the planar centres");
+  out.push(";   ai    aj    ak    al funct      ; funct 2 CHARMM harmonic, 4 Amber periodic");
+  L.impr.forEach(d=>out.push(d.map(v=>String(v+1).padStart(6)).join("")+"     2"));
+  return {text:out.join("\n"),
+          counts:{atoms:n, bonds:bonds.length, angles:L.angles.length,
+                  dih:L.dih.length, impr:L.impr.length, pairs:L.pairs.length}};
+}
+
+function fmtTopology(){
+  const blocks=[], summary=[];
+
+  const d=topologyBlock("drug", DRUG.res, DRUG.name, DRUG.el, DRUG.bonds.map(b=>[b[0],b[1]]));
+  blocks.push("; ===== "+DRUG.label+" ("+DRUG.source+") =====\n"+d.text);
+  summary.push("  "+DRUG.label.padEnd(22)+JSON.stringify(d.counts).replace(/[{}"]/g,""));
+
+  // first PLGA chain of the current system, if one is built
+  if(S.built && params.mode!=="prot"){
+    const idx=[];
+    for(let i=0;i<S.N;i++) if(S.group[i]===0 && S.kind[i]===0 && S.mol[i]===0) idx.push(i);
+    if(idx.length){
+      const map=new Map(); idx.forEach((g,k)=>map.set(g,k));
+      const lb=S.bonds.filter(b=>map.has(b[0])&&map.has(b[1]))
+                      .map(b=>[map.get(b[0]),map.get(b[1])]);
+      const names=idx.map((g,k)=>S.name[g]+(k+1));
+      const els=idx.map(g=>S.el[g]);
+      const c=topologyBlock("plga", "PLG", names, els, lb);
+      blocks.push("; ===== PLGA chain 1 of "+S.nChains+" =====\n"+c.text);
+      summary.push("  "+("PLGA chain 1").padEnd(22)+JSON.stringify(c.counts).replace(/[{}"]/g,""));
+    }
+  }
+
+  const head=[
+"; GROMACS topology skeleton",
+"; Generated by the PLGA nanoparticle builder",
+";",
+"; WHAT IS IN THIS FILE",
+";   The atom list, and every bond, pair, angle and dihedral implied by the",
+";   connectivity. That enumeration is mechanical and is done exactly.",
+";",
+"; WHAT IS DELIBERATELY NOT IN THIS FILE",
+";   Atom types (left as XX), partial charges (left as 0.000) and every force",
+";   constant. Those require CGenFF or Antechamber. This file does not guess",
+";   them: a plausible-looking wrong parameter is worse than a missing one,",
+";   because GROMACS will happily run with it.",
+";",
+"; HYDROGENS ARE NOT INCLUDED",
+";   These are heavy atoms only. Add hydrogens before all-atom parameterisation",
+";   (obabel lig.mol2 -O ligH.mol2 -h), which renumbers every atom. Use this",
+";   file as a connectivity cross-check against what your parameteriser emits,",
+";   or directly with a united-atom force field.",
+";",
+"; HOW TO FINISH IT",
+";   1. Take the MOL2 export from the tab next to this one and add hydrogens.",
+";   2. CGenFF:      upload to cgenff.com, or run cgenff lig.mol2, then",
+";                   cgenff_charmm2gmx.py to convert to GROMACS format.",
+";                   Check every penalty it reports; above ~50 needs attention.",
+";      Antechamber: antechamber -i lig.mol2 -fi mol2 -o lig.prep -fo prepi \\",
+";                     -c bcc -nc <net charge>",
+";                   parmchk2 -i lig.prep -f prepi -o lig.frcmod",
+";   3. Copy the resulting atom types and charges into [ atoms ] below.",
+";",
+"; COUNTS",
+...summary,
+";",
+"; Each PLGA chain carries its own random lactide/glycolide sequence, so a",
+"; chain other than the one below needs its own topology.",
+""];
+  return head.concat(blocks).join("\n")+"\n";
+}
+
+function fmtMOL2(){
+  const n=DRUG.n, b=DRUG.bonds;
+  const L=["# Written by the PLGA nanoparticle builder",
+           "# "+DRUG.label+" - "+DRUG.source,
+           "# Heavy atoms only. Add hydrogens before parameterising:",
+           "#   obabel this.mol2 -O ligH.mol2 -h",
+           "@<TRIPOS>MOLECULE",
+           DRUG.label.replace(/\s+/g,"_"),
+           n+" "+b.length+" 1 0 0",
+           "SMALL",
+           "NO_CHARGES",
+           "",
+           "@<TRIPOS>ATOM"];
+  for(let i=0;i<n;i++)
+    L.push(String(i+1).padStart(7)+" "+DRUG.name[i].padEnd(8)+
+           DRUG.x[i].toFixed(4).padStart(10)+DRUG.y[i].toFixed(4).padStart(10)+
+           DRUG.z[i].toFixed(4).padStart(10)+" "+
+           (DRUG.el[i].charAt(0)+DRUG.el[i].slice(1).toLowerCase()).padEnd(6)+
+           " 1 "+DRUG.res+"      0.0000");
+  L.push("@<TRIPOS>BOND");
+  b.forEach((q,i)=>L.push(String(i+1).padStart(6)+String(q[0]+1).padStart(6)+
+                          String(q[1]+1).padStart(6)+"    "+(q[2]||1)));
+  return L.join("\n")+"\n";
+}
+
 const FORMATTERS={pdb:fmtPDB, xyz:fmtXYZ, packmol:fmtPackmol, mdp:fmtMDP, charmm:fmtCharmm,
+                  topol:fmtTopology, mol2:fmtMOL2,
                   complex:fmtComplex, vina:fmtVina, report:fmtReport};
 let currentFmt="pdb";
 
@@ -1694,7 +1878,8 @@ function updateReadouts(){
 }
 
 function refreshExport(){
-  const protFmt = currentFmt==="complex"||currentFmt==="vina"||currentFmt==="report";
+  const protFmt = currentFmt==="complex"||currentFmt==="vina"||currentFmt==="report"
+                  ||currentFmt==="topol"||currentFmt==="mol2";
   if(!protFmt && !S.built){ $("out").value="Build a system first."; return; }
   $("out").value = FORMATTERS[currentFmt]();
 }

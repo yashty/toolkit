@@ -45,7 +45,29 @@ Builds a drug-loaded PLGA **core fragment**.
   cohesion, spherical confinement, evaluated on a linked-cell neighbour list.
 - **Reported** — radius of gyration, equivalent diameter, packing density, drug loading (% w/w from
   true unit masses 72.06 / 58.04 / 628.80), encapsulation fraction, drug–polymer contacts.
-- **Exports** — PDB, XYZ, PACKMOL `.inp`, GROMACS `em.mdp` with a box edge sized from the particle.
+- **Exports** — PDB, XYZ, PACKMOL `.inp`, GROMACS `em.mdp` with a box edge sized from the particle,
+  a MOL2 of the current molecule, and a **GROMACS topology skeleton** (below).
+
+#### Topology skeleton
+
+Enumerating the bonded terms from connectivity is purely mechanical, and this does it exactly:
+the atom list plus every bond, 1–4 pair, angle, proper dihedral and improper candidate, for both
+the drug and the first PLGA chain of the current system.
+
+What it deliberately does **not** contain is atom types, partial charges and force constants.
+Those need CGenFF or Antechamber, and the file leaves them as `XX` and `0.000` placeholders rather
+than guessing values that would look valid and run. The header carries the commands for both the
+CGenFF and Antechamber routes.
+
+Two things to know before using it. The lists are **heavy atoms only** — adding hydrogens
+(`obabel lig.mol2 -O ligH.mol2 -h`) renumbers every atom, so the skeleton's main uses are as a
+connectivity cross-check against whatever your parameteriser emits, and directly with a
+united-atom force field. And each PLGA chain carries its own random lactide/glycolide sequence,
+so a chain other than the one exported needs its own topology.
+
+The enumeration is verified against an independent implementation. For lopinavir: 46 atoms,
+49 bonds, 66 angles, 82 proper dihedrals, 14 improper candidates, 70 1–4 pairs — all matching.
+A PLGA chain at DP 30 comes out as 137 atoms and 136 bonds, i.e. acyclic, as PLGA must be.
 
 ### 2. + Bilayer
 
@@ -115,6 +137,7 @@ Measured values from actual runs, not targets:
 | Bilayer | P–P thickness 37.6 Å, area per lipid 47.9 Å² at 45 mol% cholesterol, 169 lipids/leaflet |
 | Protease, real 1MUI | top-ranked pose 2.65 Å heavy-atom RMSD from crystal conformer B, 46/46 atoms matched |
 | Protease, real 1HVR | top-ranked pose 12 Å from the crystal position — **fails on this system** |
+| Topology enumeration | lopinavir 46/49/66/82/14/70 (atoms/bonds/angles/dihedrals/impropers/pairs), matching an independent implementation; PLGA DP30 chain 137 atoms / 136 bonds, acyclic |
 | Molecule loading | lopinavir round-trips through SDF and MOL2 at 46 atoms / 15 rotatable bonds; XK263 from 1HVR loads at 46 atoms / 8 rotatable bonds, correctly fewer for a rigid cyclic urea |
 
 On 1MUI every run finds the right pocket and contacts all six reference residues — Asp25, Asp29,
