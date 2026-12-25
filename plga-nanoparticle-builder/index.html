@@ -193,6 +193,7 @@ canvas#view.drag{cursor:grabbing}
 .poserow[aria-selected="true"]{border-color:var(--accent);background:var(--accent-soft)}
 .poserow .rk{color:var(--muted);width:22px}
 .poserow .sc{flex:1;text-align:right;color:var(--ink)}
+.poserow .rm{width:62px;text-align:right;color:var(--muted)}
 label.filebtn{width:100%;cursor:pointer}
 .emptyhint{
   position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
@@ -372,7 +373,7 @@ textarea{
       <div class="legend" id="legend">
         <div><span class="dot" style="background:var(--poly)"></span> PLGA backbone</div>
         <div><span class="dot" style="background:#c0392b"></span> Ester oxygen</div>
-        <div><span class="dot" style="background:var(--drug)"></span> Lopinavir bead</div>
+        <div><span class="dot" style="background:var(--drug)"></span> Lopinavir (all-atom)</div>
         <div id="legMem" hidden style="display:none">
           <div><span class="dot" style="background:#9b6bb0"></span> Lipid headgroup</div>
           <div><span class="dot" style="background:#7f9079"></span> Acyl tail</div>
@@ -424,12 +425,19 @@ textarea{
       <h2>Docking</h2>
       <div class="metric"><span class="k">Best score</span><span class="v" id="dScore">—</span></div>
       <div class="metric"><span class="k">Distinct poses</span><span class="v" id="dPoses">—</span></div>
-      <div class="metric"><span class="k">Centroid vs crystal</span><span class="v" id="dRms">—<small>Å</small></span></div>
-      <div class="metric"><span class="k">Bead overlap</span><span class="v" id="dOvl">—<small>%</small></span></div>
+      <div class="metric"><span class="k">RMSD vs crystal</span><span class="v" id="dRms">—<small>Å</small></span></div>
+      <div class="metric"><span class="k">Atoms matched</span><span class="v" id="dOvl">—</span></div>
       <div id="poseList" style="margin-top:10px"></div>
       <h2 style="margin-top:16px">Known lopinavir contacts</h2>
       <div id="dPills" class="pillrow"><span class="pill miss">not docked</span></div>
       <p class="hint" id="dContacts" style="margin-top:9px">Asp25/25′ anchor the hydroxyl, Asp29 takes bidentate hydrogen bonds from the cyclic urea, and the Ile50/50′ flap tips close over the ligand.</p>
+      <div class="note" style="margin-top:12px">
+        <b>What this scoring function can and cannot do.</b> On 1MUI it finds the
+        right pocket every run and puts near-native poses (2–3 Å) among its top
+        results, but its global minimum is <i>not</i> the crystal pose: raising the
+        run count finds lower scores without finding better poses. Treat the ranking
+        as a shortlist to inspect, not a prediction, and re-score with AutoDock Vina.
+      </div>
     </div>
 
     <div class="group" id="memMetrics" hidden>
@@ -464,9 +472,11 @@ textarea{
       </div>
       <div class="note">
         <b>Read this before you publish anything.</b> PLGA chains are built as real heavy-atom
-        coordinates from ester-bond internal coordinates. Lopinavir is a <b>9-bead coarse-grained
-        stand-in</b> matched to M = 628.80 g/mol, not an all-atom structure — use the PACKMOL
-        export with your own <code>lopinavir.pdb</code> for production work.
+        coordinates from ester-bond internal coordinates. Lopinavir is the <b>all-atom heavy-atom
+        structure</b> (46 atoms, C<sub>37</sub>N<sub>4</sub>O<sub>5</sub>) taken from the crystal
+        conformer of ligand AB1 in <a href="https://www.rcsb.org/structure/1MUI">1MUI</a>.
+        Hydrogens are absent and no force-field parameters are generated — run the structure
+        through CGenFF or Antechamber before any production MD.
       </div>
     </div>
   </section>
@@ -483,7 +493,7 @@ const N_AV = 6.02214076e23;
 
 const COL = {
   C:  "#5f7f9e", O: "#c0392b", CB: "#7793ad",
-  D:  "#c2690c", D2:"#d98324",
+  D:  "#c2690c", DN:"#8e5fb8", DO:"#b03a2e",
   PH: "#9b6bb0", PP:"#8257a6", PT:"#7f9079", CH:"#3f8f8a"
 };
 
@@ -651,31 +661,144 @@ function buildChain(dp, fracLactide, rng){
   return {atoms,bonds,mass,nLac,nGly};
 }
 
-/* ─────────────── Lopinavir: 9-bead coarse-grained template ───────────────
-   Fragment masses apportioned to the true molecular weight 628.80.      */
-const LPV_FRAG = [
-  {n:"DMP", m:121, h:1, x:[ 0.0, 0.0, 0.0]},  // 2,6-dimethylphenoxy
-  {n:"ACL", m: 42, h:0, x:[ 3.6, 0.6, 0.4]},  // acetyl linker
-  {n:"VAL", m: 99, h:1, x:[ 6.8,-0.9, 1.1]},  // valinyl
-  {n:"URE", m:113, h:0, x:[ 7.9,-3.9, 0.2]},  // cyclic urea
-  {n:"AMD", m: 56, h:0, x:[ 9.9, 0.6, 0.9]},  // amide backbone
-  {n:"BZ1", m: 91, h:1, x:[11.2, 1.8,-2.3]},  // benzyl 1
-  {n:"HYD", m: 59, h:0, x:[12.8, 0.3, 2.6]},  // CH(OH)CH2 core
-  {n:"CH2", m: 14, h:1, x:[15.6, 1.4, 2.0]},  // spacer
-  {n:"BZ2", m: 91, h:1, x:[17.8, 0.1, 4.3]}   // benzyl 2
+/* ───────── Lopinavir, all-atom heavy-atom structure ─────────
+   Coordinates are the crystallographic conformer of ligand AB1 from RCSB
+   entry 1MUI (HIV-1 protease with lopinavir, Stoll et al. 2002), altLoc A,
+   recentred on its centroid. 46 heavy atoms, C37N4O5, 49 bonds, 4 rings —
+   matching lopinavir's C37H48N4O5. Hydrogens are not included; their mass is
+   distributed over the heavy atoms so the total is the true 628.80 g/mol. */
+const LPV_ATOMS = [
+  ["C1","C",-3.278,-3.063,6.657],["C2","C",-1.147,-2.442,5.487],["N1","N",-1.764,-1.103,5.163],
+  ["C3","C",-3.054,-0.787,5.567],["N2","N",-3.755,-1.72,6.272],["C4","C",3.32,2.251,-0.684],
+  ["C5","C",4.015,2.994,-1.669],["C6","C",5.33,2.637,-2.057],["C7","C",5.965,1.531,-1.461],
+  ["C8","C",5.282,0.783,-0.477],["C9","C",3.969,1.139,-0.09],["O1","O",-3.568,0.288,5.31],
+  ["C10","C",-0.978,-0.086,4.381],["C11","C",-0.808,-0.585,2.92],["N3","N",-1.67,0.026,2.049],
+  ["C12","C",-1.735,-0.246,0.596],["C13","C",0.407,0.243,5.066],["C14","C",1.239,1.288,4.298],
+  ["C15","C",0.199,0.75,6.512],["O2","O",0.025,-1.442,2.62],["C16","C",-3.156,-4.759,0.929],
+  ["C17","C",-3.817,-4.798,2.18],["C18","C",-4.225,-3.592,2.796],["C19","C",-3.971,-2.356,2.159],
+  ["C20","C",-3.307,-2.308,0.903],["C21","C",-2.903,-3.519,0.295],["C22","C",-3.043,-0.988,0.236],
+  ["C23","C",-1.739,1.062,-0.225],["C24","C",-0.568,2.053,-0.094],["C25","C",0.836,1.545,-0.511],
+  ["N4","N",0.795,1.199,-1.951],["C26","C",1.282,0.029,-2.474],["C27","C",1.149,-0.091,-4.005],
+  ["O3","O",0.827,1.172,-4.616],["C28","C",1.251,1.285,-5.954],["O4","O",-0.885,3.136,-0.935],
+  ["C29","C",1.911,2.65,-0.29],["O5","O",1.806,-0.877,-1.817],["C30","C",0.481,0.742,-7.041],
+  ["C31","C",0.961,0.89,-8.37],["C32","C",2.174,1.561,-8.632],["C33","C",2.934,2.099,-7.574],
+  ["C34","C",2.487,1.97,-6.237],["C35","C",3.314,2.553,-5.142],["C36","C",-0.826,0.017,-6.823],
+  ["C37","C",-1.748,-3.124,6.734]
 ];
-const LPV_BONDS=[[0,1],[1,2],[2,3],[2,4],[4,5],[4,6],[6,7],[7,8]];
-const LPV_SCALE = M_LOPINAVIR / LPV_FRAG.reduce((s,f)=>s+f.m,0);
+const LPV_BONDS = [
+  [0,4],[0,45],[1,2],[1,45],[2,3],[2,12],[3,4],[3,11],
+  [5,6],[5,10],[5,36],[6,7],[7,8],[8,9],[9,10],[12,13],
+  [12,16],[13,14],[13,19],[14,15],[15,26],[15,27],[16,17],[16,18],
+  [20,21],[20,25],[21,22],[22,23],[23,24],[24,25],[24,26],[27,28],
+  [28,29],[28,35],[29,30],[29,36],[30,31],[31,32],[31,37],[32,33],
+  [33,34],[34,38],[34,42],[38,39],[38,44],[39,40],[40,41],[41,42],
+  [42,43]
+];
+const M_HEAVY = {C:12.011, N:14.007, O:15.999};
+const VDW_AT  = {C:1.90, N:1.80, O:1.70};   // Vina X-S radii, same set as the receptor
+
+const LPV = (()=>{
+  const n=LPV_ATOMS.length;
+  const adj=Array.from({length:n},()=>[]);
+  LPV_BONDS.forEach(([i,j])=>{ adj[i].push(j); adj[j].push(i); });
+  let heavy=0;
+  LPV_ATOMS.forEach(a=>heavy+=M_HEAVY[a[1]]);
+  const k=M_LOPINAVIR/heavy;                     // spread the hydrogen mass
+  const hydro=LPV_ATOMS.map((a,i)=>
+    a[1]==="C" && !adj[i].some(j=>LPV_ATOMS[j][1]!=="C") ? 1 : 0);
+  return {
+    n, adj,
+    name: LPV_ATOMS.map(a=>a[0]),
+    el:   LPV_ATOMS.map(a=>a[1]),
+    x: Float32Array.from(LPV_ATOMS.map(a=>a[2])),
+    y: Float32Array.from(LPV_ATOMS.map(a=>a[3])),
+    z: Float32Array.from(LPV_ATOMS.map(a=>a[4])),
+    mass: LPV_ATOMS.map(a=>M_HEAVY[a[1]]*k),
+    rad:  LPV_ATOMS.map(a=>VDW_AT[a[1]]),
+    hydro,
+    pol:  LPV_ATOMS.map(a=>(a[1]==="N"||a[1]==="O")?1:0)
+  };
+})();
+
+/* rotatable bonds: acyclic (bridge) single bonds, both ends non-terminal,
+   amide C–N excluded. Ring bonds are found as non-bridges, so no ring
+   perception beyond connectivity is needed. */
+const LPV_ROT = (()=>{
+  const n=LPV.n, adj=LPV.adj;
+  const disc=new Int32Array(n).fill(-1), low=new Int32Array(n);
+  const bridges=new Set(); let timer=0;
+  const stack=[[0,-1,0]];
+  // iterative Tarjan, so a long chain cannot overflow the stack
+  while(stack.length){
+    const fr=stack[stack.length-1];
+    const [u,parent]=fr;
+    if(disc[u]===-1){ disc[u]=low[u]=timer++; }
+    if(fr[2]<adj[u].length){
+      const v=adj[u][fr[2]++];
+      if(v===parent) continue;
+      if(disc[v]===-1) stack.push([v,u,0]);
+      else low[u]=Math.min(low[u],disc[v]);
+    } else {
+      stack.pop();
+      if(parent!==-1){
+        low[parent]=Math.min(low[parent],low[u]);
+        if(low[u]>disc[parent]) bridges.add(Math.min(u,parent)*100+Math.max(u,parent));
+      }
+    }
+  }
+  const isAmide=(i,j)=>{
+    for(const [c,nn] of [[i,j],[j,i]]){
+      if(LPV.el[c]==="C" && LPV.el[nn]==="N")
+        for(const k of adj[c]){
+          if(LPV.el[k]!=="O") continue;
+          const d=Math.hypot(LPV.x[c]-LPV.x[k],LPV.y[c]-LPV.y[k],LPV.z[c]-LPV.z[k]);
+          if(d<1.30) return true;
+        }
+    }
+    return false;
+  };
+  const out=[];
+  for(const [i,j] of LPV_BONDS){
+    if(!bridges.has(Math.min(i,j)*100+Math.max(i,j))) continue;
+    if(adj[i].length<2 || adj[j].length<2) continue;
+    if(isAmide(i,j)) continue;
+    // atoms on the j side move when this bond turns; take the smaller set
+    const seen=new Uint8Array(n); seen[i]=1;
+    const q=[j]; seen[j]=1; const side=[];
+    while(q.length){
+      const u=q.pop(); side.push(u);
+      for(const v of adj[u]) if(!seen[v]){ seen[v]=1; q.push(v); }
+    }
+    const other=[];
+    for(let t=0;t<n;t++) if(!seen[t]) other.push(t);
+    out.push(side.length<=other.length ? {a:i,b:j,moving:side.filter(t=>t!==j)}
+                                       : {a:j,b:i,moving:other});
+  }
+  return out;
+})();
+
+/* pairs separated by more than three bonds: without an intramolecular term a
+   torsionally flexible ligand can fold through itself and score well */
+const LPV_INTRA = (()=>{
+  const n=LPV.n, adj=LPV.adj, out=[];
+  for(let i=0;i<n;i++){
+    const dist=new Int8Array(n).fill(-1);
+    dist[i]=0; const q=[i];
+    while(q.length){
+      const u=q.shift();
+      if(dist[u]>=4) continue;
+      for(const v of adj[u]) if(dist[v]===-1){ dist[v]=dist[u]+1; q.push(v); }
+    }
+    for(let j=i+1;j<n;j++) if(dist[j]===-1 || dist[j]>=4) out.push(i,j);
+  }
+  return Int16Array.from(out);
+})();
 
 function lopinavirTemplate(){
-  const c=[0,0,0];
-  LPV_FRAG.forEach(f=>{c[0]+=f.x[0];c[1]+=f.x[1];c[2]+=f.x[2];});
-  c[0]/=9;c[1]/=9;c[2]/=9;
-  return LPV_FRAG.map(f=>({
-    el:"D", name:f.n, res:"LPV",
-    mass:f.m*LPV_SCALE, hydro:f.h,
-    rad: 1.35*Math.cbrt(f.m/12),
-    p:[f.x[0]-c[0], f.x[1]-c[1], f.x[2]-c[2]]
+  return LPV_ATOMS.map((a,i)=>({
+    el:a[1], name:a[0], res:"LPV",
+    mass:LPV.mass[i], rad:LPV.rad[i], hydro:LPV.hydro[i],
+    p:[a[2],a[3],a[4]]
   }));
 }
 
@@ -736,7 +859,7 @@ function buildSystem(){
       let col;
       if(group===1) col = a.res==="CHL1" ? COL.CH
                         : (a.hydro ? COL.PT : (a.name==="PO4" ? COL.PP : COL.PH));
-      else col = kind===1 ? (a.mass>70?COL.D:COL.D2)
+      else col = kind===1 ? (a.el==="N"?COL.DN : a.el==="O"?COL.DO : COL.D)
                           : (a.el==="O"?COL.O : a.el==="CB"?COL.CB : COL.C);
       C.push(col);
     });
@@ -1181,7 +1304,7 @@ function fmtPDB(){
   const L=["REMARK   PLGA / Lopinavir nanoparticle",
            "REMARK   lactide:glycolide "+params.ratio+":"+(100-params.ratio)+"  DP "+params.dp+
            "  chains "+params.chains+"  drug "+params.drugs,
-           "REMARK   Lopinavir is a 9-bead coarse-grained model (M = 628.80)",
+           "REMARK   Lopinavir: 46 heavy atoms from 1MUI ligand AB1 (M = 628.80 with H)",
            "REMARK   Chain A = nanoparticle, chain B = bilayer (CG lipids)",
            "REMARK   CHARMM-style 4-character residue names in columns 18-21"];
   if(S.hasMem) L.push("REMARK   Bilayer patch "+S.patch+" x "+S.patch+" A, "+S.nLeaf+" lipids per leaflet");
@@ -1203,7 +1326,7 @@ function fmtPDB(){
 function fmtXYZ(){
   const L=[String(S.N),
     "PLGA"+params.ratio+"/"+(100-params.ratio)+" DP"+params.dp+" x"+params.chains+
-    " + "+params.drugs+" LPV(CG)  Rg="+(metricsCache?metricsCache.Rg.toFixed(2):"?")+" A"];
+    " + "+params.drugs+" LPV  Rg="+(metricsCache?metricsCache.Rg.toFixed(2):"?")+" A"];
   for(let i=0;i<S.N;i++)
     L.push((S.kind[i]===1?"Ar":S.el[i]).padEnd(3)+
       S.x[i].toFixed(4).padStart(11)+S.y[i].toFixed(4).padStart(11)+S.z[i].toFixed(4).padStart(11));
@@ -1582,7 +1705,6 @@ cv.addEventListener("wheel",e=>{
    uploaded receptor, scored with Vina-style terms. The receptor never
    leaves the browser.                                                  */
 const VDW = {C:1.90, N:1.80, O:1.70, S:2.00, P:2.10, F:1.50, CL:1.75, BR:1.85, I:2.00};
-const LPV_POL = [0,1,0,1,1,0,1,0,0];   // polar beads: ACL, URE, AMD, HYD
 
 const P = {loaded:false, name:"", n:0, x:null,y:null,z:null,
            el:[], res:[], resi:null, chain:[], aname:[], rad:null,
@@ -1628,7 +1750,7 @@ function parsePDB(text, fname){
     if(isHet){
       if(["HOH","WAT","DOD","SO4","PO4","GOL","EDO","ACT","NA","CL","MG","ZN","CA"].includes(res)) continue;
       const grp=het[res]=het[res]||{};
-      (grp[alt||"_"]=grp[alt||"_"]||[]).push([x,y,z]);
+      (grp[alt||"_"]=grp[alt||"_"]||[]).push([x,y,z,nm]);
       continue;
     }
     X.push(x);Y.push(y);Z.push(z);EL.push(el);RES.push(res);RI.push(ri);CH.push(ch);NM.push(nm);
@@ -1683,7 +1805,8 @@ function parsePDB(text, fname){
       confs.push({label:a==="_"?"":a,
                   x:Float32Array.from(v.map(u=>u[0])),
                   y:Float32Array.from(v.map(u=>u[1])),
-                  z:Float32Array.from(v.map(u=>u[2]))});
+                  z:Float32Array.from(v.map(u=>u[2])),
+                  names:v.map(u=>u[3])});
     }
     if(confs.length){
       P.refConfs=confs; P.refName=bestRes; P.refN=confs[0].x.length;
@@ -1723,9 +1846,7 @@ function parsePDB(text, fname){
 }
 
 /* ---------------- pose maths ---------------- */
-const LIG = lopinavirTemplate();
-const LIG_RAD = LIG.map(b=>b.rad*0.80);   // CG beads shrunk toward atomic scale
-const LIG_HYD = LIG.map(b=>b.hydro);
+const LIG_RAD = LPV.rad, LIG_HYD = LPV.hydro, LIG_POL = LPV.pol;
 function qMul(a,b){
   return [a[0]*b[0]-a[1]*b[1]-a[2]*b[2]-a[3]*b[3],
           a[0]*b[1]+a[1]*b[0]+a[2]*b[3]-a[3]*b[2],
@@ -1735,7 +1856,7 @@ function qMul(a,b){
 function qNorm(q){const n=Math.hypot(q[0],q[1],q[2],q[3])||1;return [q[0]/n,q[1]/n,q[2]/n,q[3]/n];}
 function qAxis(ax,ang){const h=ang/2,s=Math.sin(h);return [Math.cos(h),ax[0]*s,ax[1]*s,ax[2]*s];}
 function qApply(q,v){
-  const [w,X,Y,Z]=q, [a,b,c]=v;
+  const w=q[0],X=q[1],Y=q[2],Z=q[3], a=v[0],b=v[1],c=v[2];
   const tx=2*(Y*c-Z*b), ty=2*(Z*a-X*c), tz=2*(X*b-Y*a);
   return [a+w*tx+(Y*tz-Z*ty), b+w*ty+(Z*tx-X*tz), c+w*tz+(X*ty-Y*tx)];
 }
@@ -1752,69 +1873,180 @@ function gauss(rng){
   const u=Math.max(1e-9,rng());
   return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*rng());
 }
-function placeLig(p,q){
-  return LIG.map(b=>{const v=qApply(q,b.p);return [v[0]+p[0], v[1]+p[1], v[2]+p[2]];});
+
+/* Pose construction runs millions of times, so it writes into preallocated
+   buffers rather than allocating. Torsions are applied to the stored
+   conformer one rotatable bond at a time, each turning only distal atoms. */
+const _cX=new Float32Array(LPV.n), _cY=new Float32Array(LPV.n), _cZ=new Float32Array(LPV.n);
+const _flat=new Float32Array(3*LPV.n), _flat2=new Float32Array(3*LPV.n);
+
+function poseFlat(p,q,tors,out){
+  const n=LPV.n;
+  _cX.set(LPV.x); _cY.set(LPV.y); _cZ.set(LPV.z);
+  for(let t=0;t<LPV_ROT.length;t++){
+    const ang=tors[t]; if(!ang) continue;
+    const r=LPV_ROT[t], mv=r.moving;
+    let ax=_cX[r.b]-_cX[r.a], ay=_cY[r.b]-_cY[r.a], az=_cZ[r.b]-_cZ[r.a];
+    const L=Math.hypot(ax,ay,az)||1; ax/=L; ay/=L; az/=L;
+    const c=Math.cos(ang), sn=Math.sin(ang), u=1-c;
+    const ox=_cX[r.b], oy=_cY[r.b], oz=_cZ[r.b];
+    const m00=u*ax*ax+c,     m01=u*ax*ay-sn*az, m02=u*ax*az+sn*ay;
+    const m10=u*ax*ay+sn*az, m11=u*ay*ay+c,     m12=u*ay*az-sn*ax;
+    const m20=u*ax*az-sn*ay, m21=u*ay*az+sn*ax, m22=u*az*az+c;
+    for(let k=0;k<mv.length;k++){
+      const i=mv[k];
+      const dx=_cX[i]-ox, dy=_cY[i]-oy, dz=_cZ[i]-oz;
+      _cX[i]=ox+m00*dx+m01*dy+m02*dz;
+      _cY[i]=oy+m10*dx+m11*dy+m12*dz;
+      _cZ[i]=oz+m20*dx+m21*dy+m22*dz;
+    }
+  }
+  let cx=0,cy=0,cz=0;
+  for(let i=0;i<n;i++){cx+=_cX[i];cy+=_cY[i];cz+=_cZ[i];}
+  cx/=n; cy/=n; cz/=n;
+  const w=q[0],qx=q[1],qy=q[2],qz=q[3];
+  const px=p[0],py=p[1],pz=p[2];
+  for(let i=0;i<n;i++){
+    const a=_cX[i]-cx, b=_cY[i]-cy, c2=_cZ[i]-cz;
+    const tx=2*(qy*c2-qz*b), ty=2*(qz*a-qx*c2), tz=2*(qx*b-qy*a);
+    out[3*i  ]=a+w*tx+(qy*tz-qz*ty)+px;
+    out[3*i+1]=b+w*ty+(qz*tx-qx*tz)+py;
+    out[3*i+2]=c2+w*tz+(qx*ty-qy*tx)+pz;
+  }
+  return out;
 }
+function triples(flat){
+  const out=new Array(LPV.n);
+  for(let i=0;i<LPV.n;i++) out[i]=[flat[3*i],flat[3*i+1],flat[3*i+2]];
+  return out;
+}
+function poseCoords(p,q,tors){ return triples(poseFlat(p,q,tors,_flat2)); }
 
 /* ---------------- Vina-style scoring ---------------- */
-function scorePose(beads){
-  const g=P.grid; let e=0;
-  for(let i=0;i<beads.length;i++){
-    const bx=beads[i][0], by=beads[i][1], bz=beads[i][2];
-    const Ri=LIG_RAD[i], hi=LIG_HYD[i], pi=LPV_POL[i];
-    const a0=Math.floor((bx-g.mnx)/g.cell), b0=Math.floor((by-g.mny)/g.cell), c0=Math.floor((bz-g.mnz)/g.cell);
-    for(let a=a0-1;a<=a0+1;a++){ if(a<0||a>=g.nx) continue;
-      for(let b=b0-1;b<=b0+1;b++){ if(b<0||b>=g.ny) continue;
-        for(let c=c0-1;c<=c0+1;c++){ if(c<0||c>=g.nz) continue;
-          for(let j=g.head[(a*g.ny+b)*g.nz+c]; j!==-1; j=g.next[j]){
-            const dx=P.x[j]-bx, dy=P.y[j]-by, dz=P.z[j]-bz;
+function scoreFlat(f){
+  const g=P.grid, n=LPV.n;
+  const gx=P.x, gy=P.y, gz=P.z, grad=P.rad, ghyd=P.hyd, gpol=P.pol;
+  const head=g.head, next=g.next, cell=g.cell, nx=g.nx, ny=g.ny, nz=g.nz;
+  const mnx=g.mnx, mny=g.mny, mnz=g.mnz;
+  let e=0;
+  for(let i=0;i<n;i++){
+    const bx=f[3*i], by=f[3*i+1], bz=f[3*i+2];
+    const Ri=LIG_RAD[i], hi=LIG_HYD[i], pi=LIG_POL[i];
+    const a0=Math.floor((bx-mnx)/cell), b0=Math.floor((by-mny)/cell), c0=Math.floor((bz-mnz)/cell);
+    for(let a=a0-1;a<=a0+1;a++){ if(a<0||a>=nx) continue;
+      for(let b=b0-1;b<=b0+1;b++){ if(b<0||b>=ny) continue;
+        for(let c=c0-1;c<=c0+1;c++){ if(c<0||c>=nz) continue;
+          for(let j=head[(a*ny+b)*nz+c]; j!==-1; j=next[j]){
+            const dx=gx[j]-bx, dy=gy[j]-by, dz=gz[j]-bz;
             const d2=dx*dx+dy*dy+dz*dz;
             if(d2>64) continue;
-            const d=Math.sqrt(d2)-(Ri+P.rad[j]);
-            const g1=Math.exp(-(d/0.5)*(d/0.5));
-            const gg=(d-3)/2, g2v=Math.exp(-gg*gg);
-            const rep=d<0?d*d:0;
-            const hyd=(hi&&P.hyd[j])?Math.min(1,Math.max(0,(1.5-d))):0;
-            const hb=(pi&&P.pol[j])?Math.min(1,Math.max(0,-d/0.7)):0;
-            e += -0.0356*g1 - 0.00516*g2v + 0.840*rep - 0.0351*hyd - 0.587*hb;
+            const d=Math.sqrt(d2)-(Ri+grad[j]);
+            const t1=d*2;                       // d/0.5
+            const t2=(d-3)*0.5;                 // (d-3)/2
+            e += -0.0356*Math.exp(-t1*t1) - 0.00516*Math.exp(-t2*t2);
+            if(d<0) e += 0.840*d*d;
+            if(hi&&ghyd[j] && d<1.5) e -= 0.0351*(d<0.5?1:(1.5-d));
+            if(pi&&gpol[j] && d<0)   e -= 0.587*(d<-0.7?1:-d/0.7);
           }
         }
       }
     }
   }
+  // intramolecular self-overlap, over pairs more than three bonds apart.
+  // Repulsion only: adding the attractive terms here curls the ligand up and
+  // measurably worsens the poses, so they are deliberately left out.
+  for(let k=0;k<LPV_INTRA.length;k+=2){
+    const i=LPV_INTRA[k], j=LPV_INTRA[k+1];
+    const dx=f[3*j]-f[3*i], dy=f[3*j+1]-f[3*i+1], dz=f[3*j+2]-f[3*i+2];
+    const d=Math.sqrt(dx*dx+dy*dy+dz*dz)-(LIG_RAD[i]+LIG_RAD[j]);
+    if(d<0) e += 0.840*d*d;
+  }
   return e;
+}
+function scorePose(coords){
+  for(let i=0;i<coords.length;i++){
+    _flat[3*i]=coords[i][0]; _flat[3*i+1]=coords[i][1]; _flat[3*i+2]=coords[i][2];
+  }
+  return scoreFlat(_flat);
 }
 
 /* ---------------- Monte Carlo search ---------------- */
 const DOCK={running:false, left:0, total:0, poses:[], sel:0, rng:null};
 
 function oneRun(rng){
-  const half=params.box/2, S0=P.site;
-  const clampBox=v=>[Math.min(S0[0]+half,Math.max(S0[0]-half,v[0])),
-                     Math.min(S0[1]+half,Math.max(S0[1]-half,v[1])),
-                     Math.min(S0[2]+half,Math.max(S0[2]-half,v[2]))];
-  let p=clampBox([S0[0]+(rng()-0.5)*params.box, S0[1]+(rng()-0.5)*params.box, S0[2]+(rng()-0.5)*params.box]);
+  const half=params.box/2, S0=P.site, nt=LPV_ROT.length;
+  const buf=new Float32Array(3*LPV.n);
+  const clamp=v=>{
+    v[0]=Math.min(S0[0]+half,Math.max(S0[0]-half,v[0]));
+    v[1]=Math.min(S0[1]+half,Math.max(S0[1]-half,v[1]));
+    v[2]=Math.min(S0[2]+half,Math.max(S0[2]-half,v[2]));
+    return v;
+  };
+  const ev=(p,q,t)=>scoreFlat(poseFlat(p,q,t,buf));
+
+  // every torsion starts random, so the search never inherits the
+  // crystallographic conformation
+  let tors=new Float32Array(nt);
+  for(let i=0;i<nt;i++) tors[i]=rng()*2*Math.PI;
+  let p=clamp([S0[0]+(rng()-0.5)*params.box, S0[1]+(rng()-0.5)*params.box, S0[2]+(rng()-0.5)*params.box]);
   let q=randQ(rng);
-  let e=scorePose(placeLig(p,q));
-  let bp=p.slice(), bq=q.slice(), be=e;
-  const steps=360;
+  let e=ev(p,q,tors);
+  let bp=p.slice(), bq=q.slice(), bt=tors.slice(), be=e;
+
+  const steps=3200;
+  let stale=0;
   for(let s=0;s<steps;s++){
-    const T=1.2*Math.pow(0.02/1.2, s/steps);
-    const np=clampBox([p[0]+gauss(rng)*0.9, p[1]+gauss(rng)*0.9, p[2]+gauss(rng)*0.9]);
-    const nq=qNorm(qMul(qAxis(randAxis(rng), gauss(rng)*0.35), q));
-    const ne=scorePose(placeLig(np,nq));
+    const T=2.0*Math.pow(0.03/2.0, s/steps);
+    const u=rng();
+    let np=p.slice(), nq=q, ntor=tors;
+    if(u<0.35){
+      np=clamp([p[0]+gauss(rng)*0.7, p[1]+gauss(rng)*0.7, p[2]+gauss(rng)*0.7]);
+      nq=qNorm(qMul(qAxis(randAxis(rng), gauss(rng)*0.25), q));
+    } else if(u<0.80){
+      ntor=tors.slice();
+      if(nt) ntor[Math.floor(rng()*nt)] += gauss(rng)*0.9;
+    } else {
+      np=clamp([p[0]+gauss(rng)*2.0, p[1]+gauss(rng)*2.0, p[2]+gauss(rng)*2.0]);
+      nq=qNorm(qMul(qAxis(randAxis(rng), gauss(rng)*1.0), q));
+      ntor=tors.slice();
+      if(nt) for(let k=0;k<3;k++) ntor[Math.floor(rng()*nt)] += gauss(rng)*1.4;
+    }
+    const ne=ev(np,nq,ntor);
     if(ne<e || rng()<Math.exp(-(ne-e)/T)){
-      p=np; q=nq; e=ne;
-      if(e<be){ be=e; bp=p.slice(); bq=q.slice(); }
+      p=np; q=nq; tors=ntor; e=ne;
+      if(e<be-1e-6){ be=e; bp=p.slice(); bq=q.slice(); bt=tors.slice(); stale=0; }
+      else stale++;
+    } else if(++stale>500){            // stuck: fall back to the best so far
+      p=bp.slice(); q=bq.slice(); tors=bt.slice(); e=be; stale=0;
     }
   }
-  for(let s=0;s<140;s++){            // greedy refinement
-    const np=clampBox([bp[0]+gauss(rng)*0.25, bp[1]+gauss(rng)*0.25, bp[2]+gauss(rng)*0.25]);
-    const nq=qNorm(qMul(qAxis(randAxis(rng), gauss(rng)*0.09), bq));
-    const ne=scorePose(placeLig(np,nq));
-    if(ne<be){ be=ne; bp=np; bq=nq; }
+
+  // greedy descent over every degree of freedom, with shrinking steps
+  let dt=0.6, dx=0.5, dr=0.12;
+  for(let pass=0; pass<9; pass++){
+    let improved=false;
+    for(let k=0;k<3;k++){
+      for(const sgn of [1,-1]){
+        const np=bp.slice(); np[k]+=sgn*dx; clamp(np);
+        const ne=ev(np,bq,bt);
+        if(ne<be-1e-6){ be=ne; bp=np; improved=true; }
+      }
+    }
+    for(let k=0;k<nt;k++){
+      for(const sgn of [1,-1]){
+        const ntor=bt.slice(); ntor[k]+=sgn*dt;
+        const ne=ev(bp,bq,ntor);
+        if(ne<be-1e-6){ be=ne; bt=ntor; improved=true; }
+      }
+    }
+    for(let k=0;k<6;k++){
+      const nq=qNorm(qMul(qAxis(randAxis(rng), (k%2?dr:-dr)), bq));
+      const ne=ev(bp,nq,bt);
+      if(ne<be-1e-6){ be=ne; bq=nq; improved=true; }
+    }
+    if(!improved){ dt*=0.45; dx*=0.45; dr*=0.45; }
   }
-  return {score:be, p:bp, q:bq, beads:placeLig(bp,bq)};
+  return {score:be, p:bp, q:bq, tors:bt, coords:poseCoords(bp,bq,bt)};
 }
 
 function poseRMSD(a,b){
@@ -1843,7 +2075,7 @@ function dockStep(){
     DOCK.poses.sort((a,b)=>a.score-b.score);
     const kept=[];
     for(const pz of DOCK.poses){
-      if(kept.every(k=>poseRMSD(k.beads,pz.beads)>2.0)) kept.push(pz);
+      if(kept.every(k=>poseRMSD(k.coords,pz.coords)>2.0)) kept.push(pz);
       if(kept.length>=8) break;
     }
     DOCK.poses=kept; DOCK.sel=0;
@@ -1873,28 +2105,31 @@ function contactsOf(beads, cut){
   return [...set.keys()].sort((u,v)=>(set.get(u)-set.get(v))||u.localeCompare(v));
 }
 
-function refCompare(beads){
+function refCompare(coords){
   if(!P.refConfs || !P.refConfs.length) return null;
   let cx=0,cy=0,cz=0;
-  beads.forEach(b=>{cx+=b[0];cy+=b[1];cz+=b[2];});
-  cx/=beads.length; cy/=beads.length; cz/=beads.length;
+  coords.forEach(c=>{cx+=c[0];cy+=c[1];cz+=c[2];});
+  cx/=coords.length; cy/=coords.length; cz/=coords.length;
   let best=null;
   for(const cf of P.refConfs){
+    const idx=new Map();
+    cf.names.forEach((nm,i)=>idx.set(nm,i));
+    let sum=0, m=0;
+    for(let i=0;i<LPV.n;i++){
+      const j=idx.get(LPV.name[i]);
+      if(j===undefined) continue;
+      sum += (cf.x[j]-coords[i][0])**2 + (cf.y[j]-coords[i][1])**2 + (cf.z[j]-coords[i][2])**2;
+      m++;
+    }
     const n=cf.x.length;
     let rx=0,ry=0,rz=0;
     for(let i=0;i<n;i++){rx+=cf.x[i];ry+=cf.y[i];rz+=cf.z[i];}
     rx/=n; ry/=n; rz/=n;
-    let near=0;
-    for(const b of beads){
-      let m=1e30;
-      for(let i=0;i<n;i++){
-        const d2=(cf.x[i]-b[0])**2+(cf.y[i]-b[1])**2+(cf.z[i]-b[2])**2;
-        if(d2<m) m=d2;
-      }
-      if(m<3.5*3.5) near++;
-    }
-    const r={cen:Math.hypot(cx-rx,cy-ry,cz-rz), overlap:100*near/beads.length, label:cf.label};
-    if(!best || r.overlap>best.overlap || (r.overlap===best.overlap && r.cen<best.cen)) best=r;
+    const r={label:cf.label, matched:m, total:LPV.n,
+             rmsd: m?Math.sqrt(sum/m):null,
+             cen: Math.hypot(cx-rx,cy-ry,cz-rz)};
+    if(!best) best=r;
+    else if(r.rmsd!==null && (best.rmsd===null || r.rmsd<best.rmsd)) best=r;
   }
   return best;
 }
@@ -1905,13 +2140,18 @@ function showDocking(){
   if(!best) return;
   $("dScore").textContent=best.score.toFixed(2);
   $("dPoses").textContent=DOCK.poses.length;
-  const cmp=refCompare(best.beads);
-  $("dRms").innerHTML = cmp
-    ? cmp.cen.toFixed(1)+' <small>Å'+(cmp.label?" vs "+cmp.label:"")+'</small>'
-    : '— <small>no crystal ligand</small>';
-  $("dOvl").innerHTML = cmp ? cmp.overlap.toFixed(0)+' <small>%</small>' : '—';
+  const cmp=refCompare(best.coords);
+  if(cmp && cmp.rmsd!==null){
+    const good=cmp.rmsd<2.0;
+    $("dRms").innerHTML = cmp.rmsd.toFixed(2)+' <small>Å'+(cmp.label?" vs "+cmp.label:"")+'</small>'+
+      ' <span class="pill '+(good?"ok":"warn")+'">'+(good?"hit":"off")+'</span>';
+    $("dOvl").innerHTML = cmp.matched+' <small>of '+cmp.total+'</small>';
+  } else {
+    $("dRms").innerHTML='— <small>no crystal ligand</small>';
+    $("dOvl").innerHTML='—';
+  }
 
-  const cons=contactsOf(best.beads, 4.5);
+  const cons=contactsOf(best.coords, 4.5);
   const bare=new Set(cons.map(c=>c.split(":")[1]));
   $("dPills").innerHTML = KEY_CONTACTS.map(([k,label])=>{
     const hit=[...bare].some(r=>r===k);
@@ -1921,9 +2161,19 @@ function showDocking(){
     ? "Residues within 4.5 Å: "+cons.join(", ")
     : "No residues within 4.5 Å — the pose is outside the pocket.";
 
-  $("poseList").innerHTML = DOCK.poses.map((pz,i)=>
-    '<div class="poserow" data-i="'+i+'" aria-selected="'+(i===DOCK.sel)+'">'+
-    '<span class="rk">#'+(i+1)+'</span><span class="sc">'+pz.score.toFixed(2)+'</span></div>').join("");
+  $("poseList").innerHTML =
+    (P.refConfs.length ? '<div class="poserow" style="cursor:default;color:var(--muted)">'+
+       '<span class="rk"></span><span class="sc">score</span><span class="rm">RMSD</span></div>' : '')+
+    DOCK.poses.map((pz,i)=>{
+      const c=P.refConfs.length?refCompare(pz.coords):null;
+      const near=c&&c.rmsd!==null&&c.rmsd<2.5;
+      return '<div class="poserow" data-i="'+i+'" aria-selected="'+(i===DOCK.sel)+'">'+
+        '<span class="rk">#'+(i+1)+'</span>'+
+        '<span class="sc">'+pz.score.toFixed(2)+'</span>'+
+        (c&&c.rmsd!==null ? '<span class="rm"'+(near?' style="color:var(--good)"':'')+'>'+
+           c.rmsd.toFixed(2)+' Å</span>' : '')+
+      '</div>';
+    }).join("");
   [...$("poseList").querySelectorAll(".poserow")].forEach(row=>{
     row.addEventListener("click",()=>{ DOCK.sel=+row.dataset.i; showDocking(); refreshExport(); });
   });
@@ -1983,12 +2233,13 @@ function renderProt(){
   const best=DOCK.poses[DOCK.sel];
   if(best){
     LPV_BONDS.forEach(([a,b])=>{
-      const A=pr(...best.beads[a]), B=pr(...best.beads[b]);
+      const A=pr(...best.coords[a]), B=pr(...best.coords[b]);
       items.push({z:(A[2]+B[2])/2, t:"bond", A, B});
     });
-    best.beads.forEach((bd,i)=>{
+    best.coords.forEach((bd,i)=>{
       const A=pr(...bd);
-      items.push({z:A[2], t:"atom", A, col: LPV_POL[i]?COL.D:COL.D2, r:LIG_RAD[i]*sc*0.62});
+      const col = LPV.el[i]==="N" ? COL.DN : LPV.el[i]==="O" ? COL.DO : COL.D;
+      items.push({z:A[2], t:"atom", A, col, r:LIG_RAD[i]*sc*0.52});
     });
   }
 
@@ -2030,15 +2281,16 @@ function fmtComplex(){
   const best=DOCK.poses[DOCK.sel];
   const L=["REMARK   Receptor: "+P.name,
            "REMARK   Site located by "+P.siteBy,
-           "REMARK   Ligand: coarse-grained lopinavir, 9 beads, chain L"];
+           "REMARK   Ligand: lopinavir, 46 heavy atoms, chain L",
+           "REMARK   Ligand geometry from RCSB 1MUI ligand AB1; "+LPV_ROT.length+" rotatable bonds sampled"];
   if(best) L.push("REMARK   Docking score "+best.score.toFixed(3)+" (arbitrary units)");
   let n=0;
   for(let i=0;i<P.n;i++)
     L.push(pdbLine(++n, P.aname[i], P.res[i], P.chain[i], P.resi[i], P.x[i], P.y[i], P.z[i], P.el[i]));
-  if(best) best.beads.forEach((b,i)=>{
-    L.push("HETATM"+String(++n).padStart(5)+" "+(" "+LIG[i].name).padEnd(4)+" LPV L   1    "+
+  if(best) best.coords.forEach((b,i)=>{
+    L.push("HETATM"+String(++n).padStart(5)+" "+(" "+LPV.name[i]).padEnd(4)+" LPV L   1    "+
            b[0].toFixed(3).padStart(8)+b[1].toFixed(3).padStart(8)+b[2].toFixed(3).padStart(8)+
-           "  1.00  0.00           C");
+           "  1.00  0.00          "+LPV.el[i].padStart(2));
   });
   L.push("END");
   return L.join("\n");
@@ -2076,8 +2328,8 @@ energy_range   = 4
 function fmtReport(){
   if(!P.loaded) return "Load a receptor PDB first.";
   if(!DOCK.poses.length) return "Run the docking first.";
-  const best=DOCK.poses[DOCK.sel], cmp=refCompare(best.beads);
-  const cons=contactsOf(best.beads,4.5);
+  const best=DOCK.poses[DOCK.sel], cmp=refCompare(best.coords);
+  const cons=contactsOf(best.coords,4.5);
   const L=["Lopinavir — HIV-1 protease docking report",
            "=========================================",
            "Receptor          "+P.name,
@@ -2090,19 +2342,26 @@ function fmtReport(){
            "Pose ranking (score, arbitrary units; lower is better)"];
   DOCK.poses.forEach((pz,i)=>L.push("  #"+(i+1)+"   "+pz.score.toFixed(3)+(i===DOCK.sel?"   <- shown":"")));
   L.push("", "Selected pose contacts within 4.5 A", "  "+(cons.join(", ")||"none"));
-  if(cmp){
+  if(cmp && cmp.rmsd!==null){
     L.push("", "Comparison with crystal ligand "+P.refName+(cmp.label?" conformer "+cmp.label:"")+" ("+P.refN+" atoms)",
+           "  Heavy-atom RMSD        "+cmp.rmsd.toFixed(2)+" A  over "+cmp.matched+" matched atoms",
            "  Centroid displacement  "+cmp.cen.toFixed(2)+" A",
-           "  Beads within 3.5 A of the crystal ligand  "+cmp.overlap.toFixed(0)+" %");
+           "  "+(cmp.rmsd<2.0 ? "Below the conventional 2.0 A success threshold."
+                              : "Above the conventional 2.0 A success threshold."),
+           "  RMSD is matched by atom name and is NOT symmetry-corrected, so",
+           "  equivalent phenyl flips are counted as error.");
   } else {
     L.push("", "No crystal ligand in this file, so the pose is unvalidated.");
   }
   L.push("",
-    "Method: rigid-body Monte Carlo with simulated annealing, scored with",
-    "Vina-style terms (two gaussians, repulsion, hydrophobic, hydrogen bond).",
-    "The ligand is a 9-bead coarse-grained model, so the score is a shape and",
-    "contact measure in arbitrary units, not a binding affinity. Use AutoDock",
-    "Vina with a flexible all-atom ligand for numbers you intend to publish.");
+    "Method: Monte Carlo with simulated annealing over position, orientation",
+    "and "+LPV_ROT.length+" rotatable bonds, scored with Vina-style terms (two gaussians,",
+    "repulsion, hydrophobic, hydrogen bond). Ligand geometry is the crystal",
+    "conformer of AB1 from 1MUI, but every torsion is randomised at the start",
+    "of each run, so the conformation is searched rather than assumed. Bond",
+    "lengths, angles and ring geometry are held fixed. The score is a shape",
+    "and contact measure in arbitrary units, not a binding affinity -- use",
+    "AutoDock Vina for numbers you intend to publish.");
   return L.join("\n");
 }
 

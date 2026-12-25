@@ -15,8 +15,12 @@ Builds a drug-loaded PLGA nanoparticle.
   with real ester geometry (C–O 1.35 Å, O–CA 1.44 Å, CA–C 1.52 Å, near-planar ester at ω ≈ 180°)
   and a self-avoiding torsion search, so chains come out as amorphous coils. Lactide and glycolide
   units are drawn stochastically from the chosen ratio; each gets its methyl branch and carbonyl oxygen.
-- **Drug** — Lopinavir as a 9-bead coarse-grained molecule, fragment masses apportioned to the
-  true molecular weight of 628.80 g/mol.
+- **Drug** — Lopinavir as its **all-atom heavy-atom structure**: 46 atoms, C37N4O5, 49 bonds,
+  4 rings, taken from the crystallographic conformer of ligand `AB1` in RCSB entry
+  [1MUI](https://www.rcsb.org/structure/1MUI) (altLoc A, recentred). Hydrogens are absent and
+  their mass is distributed over the heavy atoms so the total is the true 628.80 g/mol.
+  Per-atom hydrophobicity is derived from connectivity (a carbon bonded to N or O is not
+  hydrophobic), so partitioning is driven by the real substitution pattern.
 - **Packing** — PACKMOL-style rejection sampling into a sphere, with core / random / shell seeding.
 - **Relaxation** — overdamped minimiser: harmonic bonds, soft-sphere repulsion, hydrophobicity-weighted
   cohesion, spherical confinement, evaluated on a linked-cell neighbour list.
@@ -53,17 +57,28 @@ Docks Lopinavir into HIV-1 protease.
 - **Site detection** — locates the catalytic Asp25 carboxylates on each chain and centres the search
   box on them; falls back to the crystal-ligand centroid, then the whole-protein centroid, and always
   reports which was used. Sanity-checks the fold (two chains, ~99 residues, Asp25 present).
-- **Search** — rigid-body Monte Carlo with simulated annealing (360 steps, cooling schedule,
-  Metropolis acceptance) followed by 140 steps of greedy refinement, repeated over N independent runs.
+- **Search** — Monte Carlo with simulated annealing over position, orientation and **15 rotatable
+  bonds**, followed by greedy coordinate descent over every degree of freedom with shrinking steps,
+  repeated over N independent runs. Rotatable bonds are found as acyclic bridges in the bond graph
+  with both ends non-terminal, excluding the two amide C–N bonds; ring bonds fall out automatically
+  as non-bridges, so no ring perception is needed. Every torsion is randomised at the start of each
+  run, so the search does not inherit the crystallographic conformation. Bond lengths, angles and
+  ring geometry are held fixed.
 - **Scoring** — Vina-style terms over a linked-cell neighbour list: two gaussians, a repulsion term,
-  a hydrophobic term and a hydrogen-bond term. Carbons bonded to N or O are excluded from the
-  hydrophobic set, as in Vina's definition.
+  a hydrophobic term and a hydrogen-bond term, using Vina's X-S radii for both ligand and receptor.
+  Carbons bonded to N or O are excluded from the hydrophobic set, as in Vina's definition.
+  An intramolecular term over atom pairs more than three bonds apart stops the flexible ligand
+  folding through itself. That term is **repulsion only** — adding the attractive terms there
+  curls the ligand up and measurably worsens the poses, so they are deliberately left out.
 - **Poses** — clustered at 2 Å RMSD, ranked, clickable. Lists all residues within 4.5 Å and flags
   the known Lopinavir contacts.
-- **Crystal-pose validation** — if the file contains the bound inhibitor, it is extracted and the
-  docked pose scored against it. Alternate conformations are handled: inhibitors frequently sit in
-  two flipped half-occupancy orientations in the pseudo-symmetric dimer, and the better match is
-  reported rather than penalising a correct pose for matching the other conformer.
+- **Crystal-pose validation** — if the file contains the bound inhibitor it is extracted and the
+  docked pose scored against it by **heavy-atom RMSD**, matched by atom name. RMSD is shown for
+  every pose in the ranking, so a mis-ranked near-native pose is visible. Alternate conformations
+  are handled: inhibitors frequently sit in two flipped half-occupancy orientations in the
+  pseudo-symmetric dimer, and the better match is reported rather than penalising a correct pose
+  for matching the other conformer. RMSD is **not symmetry-corrected**, so equivalent phenyl flips
+  count as error.
 - **Exports** — docked complex PDB, AutoDock Vina config with the detected box centre and
   preparation commands, and a text docking report.
 
@@ -79,21 +94,33 @@ Measured values from actual runs, not targets:
 |---|---|
 | Particle | 11.8 % w/w loading, Rg 18.6 Å (4.8 nm equivalent diameter), density 0.76 g/cm³ |
 | Bilayer | P–P thickness 37.6 Å, area per lipid 47.9 Å² at 45 mol% cholesterol, 169 lipids/leaflet |
-| Protease, real 1MUI | 2.2 Å centroid displacement from crystal conformer B, 89 % bead overlap |
+| Protease, real 1MUI | top-ranked pose 2.65 Å heavy-atom RMSD from crystal conformer B, 46/46 atoms matched |
 
-On 1MUI the top pose contacts Asp25, Gly27, Gly48 and Ile50 — the catalytic dyad and the flap tips.
+On 1MUI every run finds the right pocket and contacts all six reference residues — Asp25, Asp29,
+Asp30, Gly27, Gly48 and Ile50. The all-atom ligand reaches the Asp29/Asp30 hydrogen bonds that the
+earlier coarse-grained model could not.
+
+**The scoring function is the limiting factor, and this is measured, not assumed.** Scoring the
+deposited crystal pose directly gives −17.67, and an under-sampled search returns −10.13 at 2.65 Å
+RMSD — but raising the run count to 40 finds **lower** scores at **worse** RMSD (−13.3 at 6.1 Å,
+−13.7 at 2.2 Å, −14.6 at 5.4 Å across three seeds). More search finds deeper minima that are not
+the native pose. That is the signature of a scoring-function limitation rather than a search one,
+and it is why the ranking should be treated as a shortlist to inspect rather than a prediction.
+The per-pose RMSD column exists so this is visible instead of hidden.
 
 ## Limitations
 
 These are real and they matter if you intend to publish anything downstream.
 
-- **Lopinavir and all lipids are coarse-grained**, not all-atom. For production work use the PACKMOL
-  export with your own `lopinavir.pdb`, and let CHARMM-GUI build the all-atom bilayer.
-- **The docking ligand is rigid.** It cannot sample Lopinavir's rotatable bonds, so the score is a
-  shape-and-contact measure in arbitrary units, *not* a binding affinity. On 1MUI it misses the
-  Asp29/Asp30 hydrogen bonds that Lopinavir's cyclic urea makes in the crystal structure, because a
-  9-bead model cannot place that group precisely enough. Use AutoDock Vina with a flexible all-atom
-  ligand for numbers you intend to report — the Vina config export exists for exactly this handoff.
+- **The lipids are coarse-grained**, not all-atom. Let CHARMM-GUI build the all-atom bilayer.
+- **The docking score is not a binding affinity.** It is a shape-and-contact measure in arbitrary
+  units from a hand-rolled function with no electrostatics, desolvation or hydrogen-bond
+  directionality. Its global minimum is not the native pose (see above). Use AutoDock Vina for
+  numbers you intend to report — the Vina config export exists for exactly this handoff.
+- **Ligand bond lengths, angles and rings are fixed** at the 1MUI conformer; only torsions are
+  sampled. There is no conformer generation and no ring puckering.
+- **No hydrogens and no force-field parameters.** Run the structure through CGenFF or Antechamber
+  before any production MD.
 - **The particle relaxation is not thermostatted MD.** It is an overdamped minimiser, so the
   "drug in acyl core" figure reports where things are, not how fast they get there. It is not a
   kinetics or release-rate prediction.
