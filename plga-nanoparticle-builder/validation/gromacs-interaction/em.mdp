@@ -1,0 +1,24 @@
+; Vacuum MD to measure drug-polymer interaction energy.
+; Vacuum pairwise interaction is the closest analogue to the Blends/chi
+; calculation in the benchmark paper, which docks base against screen without
+; solvent.
+integrator               = steep
+nsteps                   = 5000
+nstlog                   = 25000
+nstenergy                = 500
+nstxout-compressed       = 25000
+
+
+pbc                      = xyz
+cutoff-scheme            = Verlet
+verlet-buffer-tolerance  = -1
+rlist                    = 2.5
+coulombtype              = cut-off
+rcoulomb                 = 2.5
+vdwtype                  = cut-off
+rvdw                     = 2.5
+
+
+
+emtol = 100.0
+energygrps               = Polymer Drug

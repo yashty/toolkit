@@ -139,6 +139,19 @@ not of which hydrophobic molecule is used. But the comparison is not strictly
 like-for-like until it is run on coumarin-6, and that should be done before
 quoting these numbers anywhere.
 
+## Follow-up: does a real force field do better?
+
+[`gromacs-interaction/`](gromacs-interaction/) repeats the question with GAFF2
+parameters (AmberTools, AM1-BCC charges) and GROMACS, comparing PLGA 50:50
+against PLA — the largest gap in the published series.
+
+It does not reproduce the ordering either, but it fails far less badly. The
+difference is **+6.8 kJ/mol at t = 0.46** (n = 10): underpowered rather than
+hopeless. Separating the compositions needs **n ≈ 57 replicas**, against the
+10³–10⁴ the browser model would need. The force-field measurement is a real
+measurement that happens to be noisy; the browser one is not measuring the right
+thing at all.
+
 ## What this means for the tool
 
 Use it to build systems, not to rank formulations. The interaction energy

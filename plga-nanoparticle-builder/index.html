@@ -1555,6 +1555,19 @@ function fmtPDB(){
       "  1.00  0.00          "+el.padStart(2)
     );
   }
+  // CONECT records: the builder knows the bonding exactly, and the relaxed
+  // coordinates are distorted enough that distance-based perception in other
+  // programs fragments the molecule. Writing it down removes the guesswork.
+  const nb=new Map();
+  const addB=(a,b)=>{ if(!nb.has(a)) nb.set(a,[]); nb.get(a).push(b); };
+  const bl = H ? H.bonds : S.bonds;
+  for(const b of bl){ addB(b[0]+1,b[1]+1); addB(b[1]+1,b[0]+1); }
+  for(const a of [...nb.keys()].sort((u,v)=>u-v)){
+    const list=nb.get(a).sort((u,v)=>u-v);
+    for(let k=0;k<list.length;k+=4)
+      L.push("CONECT"+String(a).padStart(5)+
+             list.slice(k,k+4).map(v=>String(v).padStart(5)).join(""));
+  }
   L.push("END");
   return L.join("\n");
 }

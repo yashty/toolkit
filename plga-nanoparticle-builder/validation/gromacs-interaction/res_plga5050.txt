@@ -1,0 +1,21 @@
+ System   Drug   Polymer  
+  rep 1  Coul-SR:Polymer-Drug        -84.230
+  rep 1  LJ-SR:Polymer-Drug         -112.737
+  rep 2  Coul-SR:Polymer-Drug        -91.591
+  rep 2  LJ-SR:Polymer-Drug         -109.183
+  rep 3  Coul-SR:Polymer-Drug        -82.654
+  rep 3  LJ-SR:Polymer-Drug          -89.104
+  rep 4  Coul-SR:Polymer-Drug        -42.050
+  rep 4  LJ-SR:Polymer-Drug         -106.288
+  rep 5  Coul-SR:Polymer-Drug        -59.851
+  rep 5  LJ-SR:Polymer-Drug          -93.436
+  rep 6  Coul-SR:Polymer-Drug        -67.436
+  rep 6  LJ-SR:Polymer-Drug         -109.985
+  rep 7  Coul-SR:Polymer-Drug        -67.350
+  rep 7  LJ-SR:Polymer-Drug         -125.920
+  rep 8  Coul-SR:Polymer-Drug        -60.481
+  rep 8  LJ-SR:Polymer-Drug         -133.987
+  rep 9  Coul-SR:Polymer-Drug        -70.608
+  rep 9  LJ-SR:Polymer-Drug         -101.979
+  rep 10  Coul-SR:Polymer-Drug       -155.991
+  rep 10  LJ-SR:Polymer-Drug         -116.675
