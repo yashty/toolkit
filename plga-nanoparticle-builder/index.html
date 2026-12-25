@@ -226,7 +226,7 @@ textarea{
 
 <header class="top">
   <h1>PLGA nanoparticle builder</h1>
-  <span class="sub">Build &rarr; pack &rarr; relax &rarr; export</span>
+  <span class="sub">Core fragment &rarr; bilayer &rarr; docking</span>
   <span class="spacer"></span>
   <span class="badge" id="statusBadge">idle</span>
 </header>
@@ -253,12 +253,23 @@ textarea{
       </div>
     </div>
 
-    <div class="group">
-      <h2>Drug — Lopinavir</h2>
+    <div class="group" id="drugGroup">
+      <h2>Drug</h2>
+      <label class="btn filebtn" for="drugFile">Load molecule…</label>
+      <input type="file" id="drugFile" accept=".sdf,.mol,.mol2,.pdb,.ent,.txt" hidden>
+      <div class="metric" style="margin-top:10px">
+        <span class="k" id="drugName">Lopinavir</span><span class="v" id="drugMW">628.80 <small>g/mol</small></span>
+      </div>
+      <div class="metric"><span class="k">Heavy atoms · rotatable</span><span class="v" id="drugAtoms">46 · 15</span></div>
+      <p class="hint" id="drugSrc">&nbsp;</p>
+      <div class="btn-row" id="drugResetRow" hidden style="margin-top:8px">
+        <button class="btn" id="drugReset">Back to lopinavir</button>
+      </div>
+      <div id="drugCount" style="margin-top:14px">
       <div class="field">
         <div class="lbl"><label for="drugs">Molecules</label><span class="val" id="drugsV">5</span></div>
         <input type="range" id="drugs" min="0" max="60" step="1" value="5">
-        <p class="hint">C<sub>37</sub>H<sub>48</sub>N<sub>4</sub>O<sub>5</sub>, M = 628.80 g/mol, logP 5.9.</p>
+        <p class="hint">Copies packed into the particle.</p>
       </div>
       <div class="field">
         <div class="lbl"><label for="placement">Initial placement</label><span class="val" id="placementV">core</span></div>
@@ -268,6 +279,7 @@ textarea{
           <button type="button" data-v="shell" aria-pressed="false">Shell</button>
         </div>
         <p class="hint">Where PACKMOL-style seeding puts the payload before relaxation.</p>
+      </div>
       </div>
     </div>
 
@@ -356,6 +368,24 @@ textarea{
         <button class="btn" id="reset">Reset view</button>
       </div>
     </div>
+
+    <div class="group">
+      <h2>Configurations</h2>
+      <div style="display:flex;gap:7px">
+        <input type="text" id="cfgName" placeholder="name this setup" autocomplete="off"
+               style="flex:1;min-width:0;padding:7px 9px;border:1px solid var(--line);border-radius:6px;background:var(--surface-2)">
+        <button class="btn" id="cfgSave">Save</button>
+      </div>
+      <div id="cfgList" style="margin-top:10px"></div>
+      <div class="btn-row" style="margin-top:10px">
+        <button class="btn" id="cfgCopy">Copy config</button>
+      </div>
+      <textarea id="cfgPaste" spellcheck="false" placeholder="Paste a config here, then Apply"
+                style="height:62px;margin-top:8px"></textarea>
+      <div class="btn-row"><button class="btn" id="cfgApply">Apply pasted config</button></div>
+      <p class="hint" style="margin-top:8px">Saved in this browser only, and included in the copied
+        text so you can share a setup. A loaded receptor is not stored — reload the PDB after restoring.</p>
+    </div>
   </section>
 
   <!-- ─────────── viewport ─────────── -->
@@ -407,18 +437,27 @@ textarea{
       <div class="metric"><span class="k">Drug loading (w/w)</span><span class="v" id="mLoad">—<small>%</small></span></div>
       <div class="bar"><i id="barLoad" style="width:0%"></i></div>
       <p class="hint" style="margin-top:7px">Typical PLGA formulations land at 3–15 % w/w.</p>
-      <div class="metric" style="margin-top:10px"><span class="k">Encapsulated</span><span class="v" id="mEnc">—<small>%</small></span></div>
+      <div class="metric" style="margin-top:10px"><span class="k">Drug within core</span><span class="v" id="mEnc">—<small>%</small></span></div>
       <div class="bar"><i id="barEnc" style="width:0%"></i></div>
-      <p class="hint" style="margin-top:7px">Fraction of drug beads inside the polymer surface.</p>
+      <p class="hint" style="margin-top:7px">Fraction of drug atoms inside the polymer surface — a
+        geometric measure of this model, <b>not</b> experimental encapsulation efficiency, which
+        describes how much drug ends up in particles during synthesis.</p>
     </div>
 
     <div class="group">
       <h2>Geometry</h2>
       <div class="metric"><span class="k">Radius of gyration</span><span class="v" id="mRg">—<small>Å</small></span></div>
-      <div class="metric"><span class="k">Equivalent diameter</span><span class="v" id="mDia">—<small>nm</small></span></div>
+      <div class="metric"><span class="k">Fragment diameter</span><span class="v" id="mDia">—<small>nm</small></span></div>
       <div class="metric"><span class="k">Packing density</span><span class="v" id="mDens">—<small>g/cm³</small></span></div>
       <div class="metric"><span class="k">Drug–polymer contacts</span><span class="v" id="mCon">—</span></div>
       <div class="metric"><span class="k">State</span><span class="v" id="mState">—</span></div>
+      <div class="note" style="margin-top:11px">
+        <b>This is a core fragment, not a whole particle.</b> Real lopinavir–PLGA nanoparticles are
+        roughly 140–260 nm, built from 5–139 kDa polymer; an all-atom model of one would run to
+        about 10<sup>9</sup> atoms. What you see here is a simulatable piece of such a core, which
+        is standard practice for atomistic MD. Mass ratios like drug loading carry over to the real
+        particle; absolute size and chain count do not.
+      </div>
     </div>
 
     <div class="group" id="protResults" hidden>
@@ -428,15 +467,18 @@ textarea{
       <div class="metric"><span class="k">RMSD vs crystal</span><span class="v" id="dRms">—<small>Å</small></span></div>
       <div class="metric"><span class="k">Atoms matched</span><span class="v" id="dOvl">—</span></div>
       <div id="poseList" style="margin-top:10px"></div>
-      <h2 style="margin-top:16px">Known lopinavir contacts</h2>
+      <h2 style="margin-top:16px" id="contactHead">Known lopinavir contacts</h2>
       <div id="dPills" class="pillrow"><span class="pill miss">not docked</span></div>
       <p class="hint" id="dContacts" style="margin-top:9px">Asp25/25′ anchor the hydroxyl, Asp29 takes bidentate hydrogen bonds from the cyclic urea, and the Ile50/50′ flap tips close over the ligand.</p>
       <div class="note" style="margin-top:12px">
-        <b>What this scoring function can and cannot do.</b> On 1MUI it finds the
-        right pocket every run and puts near-native poses (2–3 Å) among its top
-        results, but its global minimum is <i>not</i> the crystal pose: raising the
-        run count finds lower scores without finding better poses. Treat the ranking
-        as a shortlist to inspect, not a prediction, and re-score with AutoDock Vina.
+        <b>What this scoring function can and cannot do.</b> Tested on two
+        protease–inhibitor pairs with different outcomes. On 1MUI (lopinavir) it
+        finds the right pocket every run and puts near-native poses, 2–3 Å, among
+        its top results. On 1HVR (the cyclic urea XK263) its best pose sits about
+        12 Å from the crystal position — it misses entirely. Its global minimum is
+        not reliably the native pose, and raising the run count finds lower scores
+        without finding better poses. Treat the ranking as a shortlist to inspect,
+        never as a prediction, and re-score with AutoDock Vina.
       </div>
     </div>
 
@@ -488,7 +530,6 @@ textarea{
 /* ───────────────────────── chemistry constants ───────────────────────── */
 const M_LACTIC  = 72.063;   // C3H4O2 repeat unit
 const M_GLYCOL  = 58.036;   // C2H2O2 repeat unit
-const M_LOPINAVIR = 628.80; // C37H48N4O5
 const N_AV = 6.02214076e23;
 
 const COL = {
@@ -661,12 +702,11 @@ function buildChain(dp, fracLactide, rng){
   return {atoms,bonds,mass,nLac,nGly};
 }
 
-/* ───────── Lopinavir, all-atom heavy-atom structure ─────────
-   Coordinates are the crystallographic conformer of ligand AB1 from RCSB
-   entry 1MUI (HIV-1 protease with lopinavir, Stoll et al. 2002), altLoc A,
-   recentred on its centroid. 46 heavy atoms, C37N4O5, 49 bonds, 4 rings —
-   matching lopinavir's C37H48N4O5. Hydrogens are not included; their mass is
-   distributed over the heavy atoms so the total is the true 628.80 g/mol. */
+/* ───────── Ligand: all-atom heavy-atom structure ─────────
+   The default is lopinavir: the crystallographic conformer of ligand AB1 from
+   RCSB entry 1MUI (HIV-1 protease with lopinavir, Stoll et al. 2002), altLoc A,
+   recentred. 46 heavy atoms, C37N4O5, 49 bonds, 4 rings — matching lopinavir's
+   C37H48N4O5. Any other molecule can be loaded from an SDF, MOL2 or PDB file. */
 const LPV_ATOMS = [
   ["C1","C",-3.278,-3.063,6.657],["C2","C",-1.147,-2.442,5.487],["N1","N",-1.764,-1.103,5.163],
   ["C3","C",-3.054,-0.787,5.567],["N2","N",-3.755,-1.72,6.272],["C4","C",3.32,2.251,-0.684],
@@ -694,93 +734,88 @@ const LPV_BONDS = [
   [33,34],[34,38],[34,42],[38,39],[38,44],[39,40],[40,41],[41,42],
   [42,43]
 ];
-const M_HEAVY = {C:12.011, N:14.007, O:15.999};
-const VDW_AT  = {C:1.90, N:1.80, O:1.70};   // Vina X-S radii, same set as the receptor
 
-const LPV = (()=>{
-  const n=LPV_ATOMS.length;
+const M_HEAVY = {C:12.011,N:14.007,O:15.999,S:32.06,P:30.974,F:18.998,
+                 CL:35.45,BR:79.904,I:126.904,H:1.008};
+const VDW_AT  = {C:1.90,N:1.80,O:1.70,S:2.00,P:2.10,F:1.50,
+                 CL:1.75,BR:1.85,I:2.00};
+const COV_R   = {C:0.76,N:0.71,O:0.66,S:1.05,P:1.07,F:0.57,
+                 CL:1.02,BR:1.20,I:1.39,H:0.31};
+
+/* Build every derived quantity a ligand needs: connectivity, masses, radii,
+   hydrophobicity, rotatable bonds and the intramolecular pair list. */
+function buildLigand(def){
+  const atoms=def.atoms, bonds=def.bonds, n=atoms.length;
+  const el=atoms.map(a=>a[1]);
   const adj=Array.from({length:n},()=>[]);
-  LPV_BONDS.forEach(([i,j])=>{ adj[i].push(j); adj[j].push(i); });
-  let heavy=0;
-  LPV_ATOMS.forEach(a=>heavy+=M_HEAVY[a[1]]);
-  const k=M_LOPINAVIR/heavy;                     // spread the hydrogen mass
-  const hydro=LPV_ATOMS.map((a,i)=>
-    a[1]==="C" && !adj[i].some(j=>LPV_ATOMS[j][1]!=="C") ? 1 : 0);
-  return {
-    n, adj,
-    name: LPV_ATOMS.map(a=>a[0]),
-    el:   LPV_ATOMS.map(a=>a[1]),
-    x: Float32Array.from(LPV_ATOMS.map(a=>a[2])),
-    y: Float32Array.from(LPV_ATOMS.map(a=>a[3])),
-    z: Float32Array.from(LPV_ATOMS.map(a=>a[4])),
-    mass: LPV_ATOMS.map(a=>M_HEAVY[a[1]]*k),
-    rad:  LPV_ATOMS.map(a=>VDW_AT[a[1]]),
-    hydro,
-    pol:  LPV_ATOMS.map(a=>(a[1]==="N"||a[1]==="O")?1:0)
-  };
-})();
+  bonds.forEach(b=>{ adj[b[0]].push(b[1]); adj[b[1]].push(b[0]); });
 
-/* rotatable bonds: acyclic (bridge) single bonds, both ends non-terminal,
-   amide C–N excluded. Ring bonds are found as non-bridges, so no ring
-   perception beyond connectivity is needed. */
-const LPV_ROT = (()=>{
-  const n=LPV.n, adj=LPV.adj;
+  let mass;
+  if(def.mw){                                   // spread hydrogen mass evenly
+    let h=0; for(const a of atoms) h+=M_HEAVY[a[1]]||12;
+    const k=def.mw/h;
+    mass=atoms.map(a=>(M_HEAVY[a[1]]||12)*k);
+  } else if(def.mass){ mass=def.mass.slice(); } // explicit H already folded in
+  else mass=atoms.map(a=>M_HEAVY[a[1]]||12);
+  const mw=def.mw||mass.reduce((a,b)=>a+b,0);
+
+  // rotatable bonds: acyclic (bridge) single bonds, both ends non-terminal,
+  // amides excluded. Ring bonds appear as non-bridges, so no ring perception.
   const disc=new Int32Array(n).fill(-1), low=new Int32Array(n);
   const bridges=new Set(); let timer=0;
-  const stack=[[0,-1,0]];
-  // iterative Tarjan, so a long chain cannot overflow the stack
-  while(stack.length){
-    const fr=stack[stack.length-1];
-    const [u,parent]=fr;
-    if(disc[u]===-1){ disc[u]=low[u]=timer++; }
-    if(fr[2]<adj[u].length){
-      const v=adj[u][fr[2]++];
-      if(v===parent) continue;
-      if(disc[v]===-1) stack.push([v,u,0]);
-      else low[u]=Math.min(low[u],disc[v]);
-    } else {
-      stack.pop();
-      if(parent!==-1){
-        low[parent]=Math.min(low[parent],low[u]);
-        if(low[u]>disc[parent]) bridges.add(Math.min(u,parent)*100+Math.max(u,parent));
+  for(let root=0; root<n; root++){
+    if(disc[root]!==-1) continue;
+    const stack=[[root,-1,0]];
+    while(stack.length){
+      const fr=stack[stack.length-1], u=fr[0], parent=fr[1];
+      if(disc[u]===-1){ disc[u]=low[u]=timer++; }
+      if(fr[2]<adj[u].length){
+        const v=adj[u][fr[2]++];
+        if(v===parent) continue;
+        if(disc[v]===-1) stack.push([v,u,0]);
+        else low[u]=Math.min(low[u],disc[v]);
+      } else {
+        stack.pop();
+        if(parent!==-1){
+          low[parent]=Math.min(low[parent],low[u]);
+          if(low[u]>disc[parent]) bridges.add(Math.min(u,parent)*1000+Math.max(u,parent));
+        }
       }
     }
   }
   const isAmide=(i,j)=>{
-    for(const [c,nn] of [[i,j],[j,i]]){
-      if(LPV.el[c]==="C" && LPV.el[nn]==="N")
-        for(const k of adj[c]){
-          if(LPV.el[k]!=="O") continue;
-          const d=Math.hypot(LPV.x[c]-LPV.x[k],LPV.y[c]-LPV.y[k],LPV.z[c]-LPV.z[k]);
+    for(const pr of [[i,j],[j,i]]){
+      const c=pr[0], nn=pr[1];
+      if(el[c]==="C" && el[nn]==="N")
+        for(const q of adj[c]){
+          if(el[q]!=="O") continue;
+          const d=Math.hypot(atoms[c][2]-atoms[q][2],atoms[c][3]-atoms[q][3],atoms[c][4]-atoms[q][4]);
           if(d<1.30) return true;
         }
     }
     return false;
   };
-  const out=[];
-  for(const [i,j] of LPV_BONDS){
-    if(!bridges.has(Math.min(i,j)*100+Math.max(i,j))) continue;
+  const rot=[];
+  for(const b of bonds){
+    const i=b[0], j=b[1], order=b[2]||1;
+    if(order>1) continue;                       // double, triple, aromatic
+    if(!bridges.has(Math.min(i,j)*1000+Math.max(i,j))) continue;
     if(adj[i].length<2 || adj[j].length<2) continue;
     if(isAmide(i,j)) continue;
-    // atoms on the j side move when this bond turns; take the smaller set
-    const seen=new Uint8Array(n); seen[i]=1;
-    const q=[j]; seen[j]=1; const side=[];
+    const seen=new Uint8Array(n); seen[i]=1; seen[j]=1;
+    const q=[j], side=[j];
     while(q.length){
-      const u=q.pop(); side.push(u);
-      for(const v of adj[u]) if(!seen[v]){ seen[v]=1; q.push(v); }
+      const u=q.pop();
+      for(const v of adj[u]) if(!seen[v]){ seen[v]=1; side.push(v); q.push(v); }
     }
     const other=[];
     for(let t=0;t<n;t++) if(!seen[t]) other.push(t);
-    out.push(side.length<=other.length ? {a:i,b:j,moving:side.filter(t=>t!==j)}
+    rot.push(side.length<=other.length ? {a:i,b:j,moving:side.filter(t=>t!==j)}
                                        : {a:j,b:i,moving:other});
   }
-  return out;
-})();
 
-/* pairs separated by more than three bonds: without an intramolecular term a
-   torsionally flexible ligand can fold through itself and score well */
-const LPV_INTRA = (()=>{
-  const n=LPV.n, adj=LPV.adj, out=[];
+  // pairs more than three bonds apart, for the intramolecular clash term
+  const intra=[];
   for(let i=0;i<n;i++){
     const dist=new Int8Array(n).fill(-1);
     dist[i]=0; const q=[i];
@@ -789,18 +824,155 @@ const LPV_INTRA = (()=>{
       if(dist[u]>=4) continue;
       for(const v of adj[u]) if(dist[v]===-1){ dist[v]=dist[u]+1; q.push(v); }
     }
-    for(let j=i+1;j<n;j++) if(dist[j]===-1 || dist[j]>=4) out.push(i,j);
+    for(let j=i+1;j<n;j++) if(dist[j]===-1 || dist[j]>=4) intra.push(i,j);
   }
-  return Int16Array.from(out);
-})();
 
-function lopinavirTemplate(){
-  return LPV_ATOMS.map((a,i)=>({
-    el:a[1], name:a[0], res:"LPV",
-    mass:LPV.mass[i], rad:LPV.rad[i], hydro:LPV.hydro[i],
-    p:[a[2],a[3],a[4]]
+  return {
+    n, adj, bonds, mw,
+    label: def.label||"Ligand",
+    source: def.source||"loaded file",
+    res: (def.res||"LIG").slice(0,4),
+    nH: def.nH!==undefined ? def.nH : null,
+    name: atoms.map(a=>a[0]), el,
+    x: Float32Array.from(atoms.map(a=>a[2])),
+    y: Float32Array.from(atoms.map(a=>a[3])),
+    z: Float32Array.from(atoms.map(a=>a[4])),
+    mass, rad: el.map(e=>VDW_AT[e]||1.80),
+    hydro: atoms.map((a,i)=> a[1]==="C" && !adj[i].some(j=>el[j]!=="C") ? 1 : 0),
+    pol: el.map(e=>(e==="N"||e==="O")?1:0),
+    rot, intra: Int16Array.from(intra)
+  };
+}
+
+const LOPINAVIR = {label:"Lopinavir", source:"RCSB 1MUI ligand AB1", res:"LPV",
+                   atoms:LPV_ATOMS, bonds:LPV_BONDS, mw:628.80, nH:48};
+
+let DRUG=null, _cX,_cY,_cZ,_flat,_flat2;
+function setDrug(def){
+  DRUG=buildLigand(def);
+  _cX=new Float32Array(DRUG.n); _cY=new Float32Array(DRUG.n); _cZ=new Float32Array(DRUG.n);
+  _flat=new Float32Array(3*DRUG.n); _flat2=new Float32Array(3*DRUG.n);
+}
+setDrug(LOPINAVIR);
+
+/* ───────── molecule file parsers: SDF/MOL, MOL2, PDB ───────── */
+function elemOf(sym){
+  const t=sym.replace(/[^A-Za-z]/g,"").toUpperCase();
+  if(t.length>1 && M_HEAVY[t]!==undefined) return t;
+  return t.charAt(0);
+}
+function parseSDF(text){
+  const ln=text.split(/\r?\n/);
+  if(ln.length<4) throw new Error("file is too short to be an SDF");
+  if(/V3000/.test(ln[3]||"")) throw new Error("V3000 SDF is not supported — save as V2000");
+  const na=parseInt(ln[3].slice(0,3),10), nb=parseInt(ln[3].slice(3,6),10);
+  if(!(na>0)) throw new Error("could not read the SDF counts line");
+  const atoms=[], bonds=[];
+  for(let i=0;i<na;i++){
+    const t=ln[4+i].trim().split(/\s+/);
+    atoms.push([elemOf(t[3])+(i+1), elemOf(t[3]), +t[0], +t[1], +t[2]]);
+  }
+  for(let i=0;i<nb;i++){
+    const r=ln[4+na+i];
+    bonds.push([parseInt(r.slice(0,3),10)-1, parseInt(r.slice(3,6),10)-1, parseInt(r.slice(6,9),10)||1]);
+  }
+  return {atoms,bonds,title:(ln[0]||"").trim()};
+}
+function parseMOL2(text){
+  const ln=text.split(/\r?\n/);
+  let sec="", atoms=[], bonds=[], map=new Map(), title="";
+  for(const r of ln){
+    if(r.startsWith("@<TRIPOS>")){ sec=r.trim().slice(9); continue; }
+    const t=r.trim(); if(!t) continue;
+    if(sec==="MOLECULE" && !title){ title=t; continue; }
+    const f=t.split(/\s+/);
+    if(sec==="ATOM" && f.length>=6){
+      map.set(f[0], atoms.length);
+      atoms.push([f[1], elemOf(f[5].split(".")[0]), +f[2], +f[3], +f[4]]);
+    } else if(sec==="BOND" && f.length>=4){
+      const a=map.get(f[1]), b=map.get(f[2]);
+      if(a===undefined||b===undefined) continue;
+      const o=/^(ar|am)$/i.test(f[3]) ? 2 : (parseInt(f[3],10)||1);
+      bonds.push([a,b,o]);
+    }
+  }
+  if(!atoms.length) throw new Error("no @<TRIPOS>ATOM records found");
+  return {atoms,bonds,title};
+}
+function parseLigandPDB(text){
+  const atoms=[];
+  for(const r of text.split(/\r?\n/)){
+    if(!r.startsWith("ATOM  ") && !r.startsWith("HETATM")) continue;
+    const alt=r.slice(16,17).trim(); if(alt && alt!=="A") continue;
+    const nm=r.slice(12,16).trim(), res=r.slice(17,20).trim();
+    if(["HOH","WAT","DOD"].includes(res)) continue;
+    const x=+r.slice(30,38), y=+r.slice(38,46), z=+r.slice(46,54);
+    if(!isFinite(x)) continue;
+    atoms.push([nm, elemOf(r.slice(76,78).trim()||nm), x,y,z]);
+  }
+  if(!atoms.length) throw new Error("no ATOM or HETATM records found");
+  const bonds=[];                                  // derive by covalent radii
+  for(let i=0;i<atoms.length;i++)
+    for(let j=i+1;j<atoms.length;j++){
+      const d=Math.hypot(atoms[i][2]-atoms[j][2],atoms[i][3]-atoms[j][3],atoms[i][4]-atoms[j][4]);
+      if(d < (COV_R[atoms[i][1]]||0.8)+(COV_R[atoms[j][1]]||0.8)+0.35) bonds.push([i,j,1]);
+    }
+  return {atoms,bonds,title:""};
+}
+
+/* Strip hydrogens (folding their mass onto the heavy atom they are bonded to),
+   keep the largest connected fragment, and recentre. */
+function prepareLigand(parsed, label, source){
+  let {atoms,bonds}=parsed;
+  const nH=atoms.filter(a=>a[1]==="H").length;
+  const hMass=new Array(atoms.length).fill(0);
+  bonds.forEach(b=>{
+    if(atoms[b[0]][1]==="H" && atoms[b[1]][1]!=="H") hMass[b[1]]+=M_HEAVY.H;
+    if(atoms[b[1]][1]==="H" && atoms[b[0]][1]!=="H") hMass[b[0]]+=M_HEAVY.H;
+  });
+  const keep=[], idx=new Map();
+  atoms.forEach((a,i)=>{ if(a[1]!=="H"){ idx.set(i,keep.length); keep.push(i); } });
+  if(keep.length<3) throw new Error("fewer than three heavy atoms");
+  let A=keep.map(i=>atoms[i]);
+  let B=bonds.filter(b=>idx.has(b[0])&&idx.has(b[1]))
+             .map(b=>[idx.get(b[0]),idx.get(b[1]),b[2]||1]);
+  let M=keep.map(i=>(M_HEAVY[atoms[i][1]]||12)+hMass[i]);
+
+  // largest connected fragment
+  const adj=Array.from({length:A.length},()=>[]);
+  B.forEach(b=>{adj[b[0]].push(b[1]); adj[b[1]].push(b[0]);});
+  const comp=new Int32Array(A.length).fill(-1);
+  let nc=0, bestC=0, bestN=0;
+  for(let i=0;i<A.length;i++){
+    if(comp[i]!==-1) continue;
+    const q=[i]; comp[i]=nc; let cnt=0;
+    while(q.length){ const u=q.pop(); cnt++; for(const v of adj[u]) if(comp[v]===-1){comp[v]=nc;q.push(v);} }
+    if(cnt>bestN){ bestN=cnt; bestC=nc; }
+    nc++;
+  }
+  if(nc>1){
+    const m2=new Map();
+    const A2=[],M2=[];
+    A.forEach((a,i)=>{ if(comp[i]===bestC){ m2.set(i,A2.length); A2.push(a); M2.push(M[i]); } });
+    B=B.filter(b=>m2.has(b[0])&&m2.has(b[1])).map(b=>[m2.get(b[0]),m2.get(b[1]),b[2]]);
+    A=A2; M=M2;
+  }
+  let cx=0,cy=0,cz=0;
+  A.forEach(a=>{cx+=a[2];cy+=a[3];cz+=a[4];});
+  cx/=A.length; cy/=A.length; cz/=A.length;
+  A=A.map(a=>[a[0],a[1],a[2]-cx,a[3]-cy,a[4]-cz]);
+  return {label, source, res:(label||"LIG").toUpperCase().slice(0,3),
+          atoms:A, bonds:B, mass:M, nH, fragments:nc};
+}
+
+function drugTemplate(){
+  return DRUG.name.map((nm,i)=>({
+    el:DRUG.el[i], name:nm, res:DRUG.res,
+    mass:DRUG.mass[i], rad:DRUG.rad[i], hydro:DRUG.hydro[i],
+    p:[DRUG.x[i],DRUG.y[i],DRUG.z[i]]
   }));
 }
+
 
 /* ───────────────────────── random rotation ───────────────────────── */
 function randRotation(rng){
@@ -894,8 +1066,8 @@ function buildSystem(){
     mnSum+=ch.mass;
     pushMol(ch.atoms, ch.bonds, 0, ch.mass);
   }
-  const tpl=lopinavirTemplate();
-  for(let i=0;i<params.drugs;i++) pushMol(tpl, LPV_BONDS, 1, M_LOPINAVIR);
+  const tpl=drugTemplate();
+  for(let i=0;i<params.drugs;i++) pushMol(tpl, DRUG.bonds, 1, DRUG.mw);
 
   const nNP=X.length;
 
@@ -1460,7 +1632,7 @@ function taggedGroups(){
     const pick=(sel,re)=>[...document.querySelectorAll(sel+" .group")]
       .filter(g=>{const h=g.querySelector("h2"); return h && re.test(h.textContent);});
     groupCache={
-      particle: pick(".pane:first-of-type", /Polymer|Drug — |Particle/),
+      particle: pick(".pane:first-of-type", /Polymer|Particle/),
       results:  pick(".pane:last-of-type",  /Composition|Loading|Geometry/)
     };
   }
@@ -1481,6 +1653,7 @@ function setMemUI(){
   if(!prot) $("emptyHint").hidden = true;
   const g=taggedGroups();
   g.particle.forEach(el=>el.hidden=prot);
+  $("drugCount").hidden = prot;
   g.results.forEach(el=>el.hidden=prot);
 
   $("fmt").hidden  = prot;
@@ -1653,6 +1826,140 @@ function showDockingEmpty(){
   $("dPills").innerHTML='<span class="pill miss">not docked</span>';
 }
 $("dockRun").addEventListener("click", dockStart);
+
+/* ───────────────────────── drug loading ───────────────────────── */
+let customDrug=null;
+function drugInfo(){
+  $("drugName").textContent = DRUG.label;
+  $("drugMW").innerHTML     = DRUG.mw.toFixed(2)+' <small>g/mol</small>';
+  $("drugAtoms").textContent= DRUG.n+" · "+DRUG.rot.length;
+  const h = DRUG.nH ? DRUG.nH+" hydrogens folded into the heavy-atom masses"
+                    : "no hydrogens in the file — mass is heavy atoms only";
+  $("drugSrc").textContent  = DRUG.source+" · "+h;
+  $("drugResetRow").hidden  = !customDrug;
+  $("dockRun").textContent  = dockLabel();
+  $("contactHead").textContent = customDrug
+    ? "Lopinavir reference residues" : "Known lopinavir contacts";
+  $("dContacts").firstChild && ($("dContacts").textContent = customDrug
+    ? "These six residues are lopinavir's crystallographic contacts, kept as a fixed reference for the HIV-1 protease site. They are not specific to the molecule you loaded."
+    : "Asp25/25′ anchor the hydroxyl, Asp29 takes bidentate hydrogen bonds from the cyclic urea, and the Ile50/50′ flap tips close over the ligand.");
+}
+function dockLabel(){
+  const n=DRUG.label||"molecule";
+  return "Dock "+(n.length>16 ? "molecule" : n.toLowerCase());
+}
+async function loadDrugFile(f){
+  const text=await f.text(), low=f.name.toLowerCase();
+  let parsed;
+  if(low.endsWith(".mol2"))                               parsed=parseMOL2(text);
+  else if(low.endsWith(".sdf")||low.endsWith(".mol"))     parsed=parseSDF(text);
+  else                                                    parsed=parseLigandPDB(text);
+  const label=((parsed.title||"").trim()||f.name.replace(/\.[^.]+$/,"")).slice(0,28);
+  const def=prepareLigand(parsed, label, f.name);
+  setDrug(def); customDrug=def;
+  drugInfo();
+  if(def.fragments>1)
+    $("drugSrc").textContent += " · kept the largest of "+def.fragments+" fragments";
+  if(params.mode==="prot"){ DOCK.poses=[]; DOCK.sel=0; showDockingEmpty(); }
+  else doBuild();
+  refreshExport(); snapshot();
+}
+$("drugFile").addEventListener("change", async e=>{
+  const f=e.target.files && e.target.files[0]; if(!f) return;
+  try{ await loadDrugFile(f); }
+  catch(err){ $("drugSrc").textContent="Could not read that molecule: "+err.message; }
+  e.target.value="";
+});
+$("drugReset").addEventListener("click", ()=>{
+  setDrug(LOPINAVIR); customDrug=null; drugInfo();
+  if(params.mode==="prot"){ DOCK.poses=[]; DOCK.sel=0; showDockingEmpty(); }
+  else doBuild();
+  refreshExport(); snapshot();
+});
+
+/* ───────────────────────── saved configurations ───────────────────────── */
+const CFG_KEY="plga-builder-configs";
+function cfgRead(){ try{ return JSON.parse(localStorage.getItem(CFG_KEY)||"{}"); }catch(e){ return {}; } }
+function cfgWrite(o){ try{ localStorage.setItem(CFG_KEY, JSON.stringify(o)); return true; }catch(e){ return false; } }
+function cfgPayload(){
+  return {v:1, params:{...params},
+          drug: customDrug ? {label:customDrug.label, source:customDrug.source, res:customDrug.res,
+                              atoms:customDrug.atoms, bonds:customDrug.bonds,
+                              mass:customDrug.mass, nH:customDrug.nH} : null};
+}
+function cfgApply(o){
+  if(!o || !o.params) throw new Error("that is not a configuration");
+  Object.assign(params, o.params);
+  if(o.drug){ setDrug(o.drug); customDrug=o.drug; }
+  else { setDrug(LOPINAVIR); customDrug=null; }
+  ["ratio","dp","chains","drugs","radius","seed","patch","chol","gap","box","runs"]
+    .forEach(k=>{ if($(k)) $(k).value=params[k]; });
+  [...$("mode").querySelectorAll("button")]
+    .forEach(b=>b.setAttribute("aria-pressed", String(b.dataset.v===params.mode)));
+  [...$("placement").querySelectorAll("button")]
+    .forEach(b=>b.setAttribute("aria-pressed", String(b.dataset.v===params.placement)));
+  drugInfo(); syncLabels();
+  if(params.mode==="prot"){
+    DOCK.poses=[]; DOCK.sel=0; showDockingEmpty();
+    $("statusBadge").textContent = P.loaded ? "receptor ready" : "load a receptor";
+    refreshExport();
+  } else doBuild();
+  snapshot();
+}
+function cfgRender(){
+  const store=cfgRead(), names=Object.keys(store).sort();
+  const box=$("cfgList");
+  box.textContent="";
+  if(!names.length){
+    const p2=document.createElement("p");
+    p2.className="hint"; p2.textContent="Nothing saved yet.";
+    box.appendChild(p2); return;
+  }
+  for(const nm of names){
+    const row=document.createElement("div");
+    row.className="poserow";
+    const a=document.createElement("span");
+    a.className="sc"; a.style.textAlign="left"; a.textContent=nm;
+    const del=document.createElement("span");
+    del.className="rm"; del.textContent="×"; del.title="Delete"; del.style.cursor="pointer";
+    row.appendChild(a); row.appendChild(del);
+    a.addEventListener("click", ()=>{
+      try{ cfgApply(store[nm]); $("cfgName").value=nm; }
+      catch(err){ alertish("Could not load “"+nm+"”: "+err.message); }
+    });
+    del.addEventListener("click", ev=>{
+      ev.stopPropagation();
+      const st=cfgRead(); delete st[nm]; cfgWrite(st); cfgRender();
+    });
+    box.appendChild(row);
+  }
+}
+function alertish(msg){
+  const p2=document.createElement("p");
+  p2.className="hint"; p2.style.color="var(--warn)"; p2.textContent=msg;
+  $("cfgList").appendChild(p2);
+  setTimeout(()=>p2.remove(), 4000);
+}
+$("cfgSave").addEventListener("click", ()=>{
+  const nm=($("cfgName").value||"").trim() || ("setup "+new Date().toISOString().slice(5,16).replace("T"," "));
+  const store=cfgRead();
+  store[nm]=cfgPayload();
+  if(cfgWrite(store)){ $("cfgName").value=nm; cfgRender(); }
+  else alertish("This browser would not let the page save — private mode?");
+});
+$("cfgCopy").addEventListener("click", async e=>{
+  const txt=JSON.stringify(cfgPayload());
+  const b=e.target, t=b.textContent;
+  try{ await navigator.clipboard.writeText(txt); b.textContent="Copied"; }
+  catch(err){ $("cfgPaste").value=txt; $("cfgPaste").select(); b.textContent="Press ⌘C / Ctrl+C"; }
+  setTimeout(()=>b.textContent=t, 1500);
+});
+$("cfgApply").addEventListener("click", ()=>{
+  const txt=$("cfgPaste").value.trim();
+  if(!txt) return;
+  try{ cfgApply(JSON.parse(txt)); $("cfgPaste").value=""; }
+  catch(err){ alertish("Could not apply that: "+err.message); }
+});
 
 $("build").addEventListener("click", doBuild);
 $("relaxBtn").addEventListener("click", ()=>{
@@ -1846,7 +2153,6 @@ function parsePDB(text, fname){
 }
 
 /* ---------------- pose maths ---------------- */
-const LIG_RAD = LPV.rad, LIG_HYD = LPV.hydro, LIG_POL = LPV.pol;
 function qMul(a,b){
   return [a[0]*b[0]-a[1]*b[1]-a[2]*b[2]-a[3]*b[3],
           a[0]*b[1]+a[1]*b[0]+a[2]*b[3]-a[3]*b[2],
@@ -1877,15 +2183,12 @@ function gauss(rng){
 /* Pose construction runs millions of times, so it writes into preallocated
    buffers rather than allocating. Torsions are applied to the stored
    conformer one rotatable bond at a time, each turning only distal atoms. */
-const _cX=new Float32Array(LPV.n), _cY=new Float32Array(LPV.n), _cZ=new Float32Array(LPV.n);
-const _flat=new Float32Array(3*LPV.n), _flat2=new Float32Array(3*LPV.n);
-
 function poseFlat(p,q,tors,out){
-  const n=LPV.n;
-  _cX.set(LPV.x); _cY.set(LPV.y); _cZ.set(LPV.z);
-  for(let t=0;t<LPV_ROT.length;t++){
+  const n=DRUG.n;
+  _cX.set(DRUG.x); _cY.set(DRUG.y); _cZ.set(DRUG.z);
+  for(let t=0;t<DRUG.rot.length;t++){
     const ang=tors[t]; if(!ang) continue;
-    const r=LPV_ROT[t], mv=r.moving;
+    const r=DRUG.rot[t], mv=r.moving;
     let ax=_cX[r.b]-_cX[r.a], ay=_cY[r.b]-_cY[r.a], az=_cZ[r.b]-_cZ[r.a];
     const L=Math.hypot(ax,ay,az)||1; ax/=L; ay/=L; az/=L;
     const c=Math.cos(ang), sn=Math.sin(ang), u=1-c;
@@ -1916,22 +2219,22 @@ function poseFlat(p,q,tors,out){
   return out;
 }
 function triples(flat){
-  const out=new Array(LPV.n);
-  for(let i=0;i<LPV.n;i++) out[i]=[flat[3*i],flat[3*i+1],flat[3*i+2]];
+  const out=new Array(DRUG.n);
+  for(let i=0;i<DRUG.n;i++) out[i]=[flat[3*i],flat[3*i+1],flat[3*i+2]];
   return out;
 }
 function poseCoords(p,q,tors){ return triples(poseFlat(p,q,tors,_flat2)); }
 
 /* ---------------- Vina-style scoring ---------------- */
 function scoreFlat(f){
-  const g=P.grid, n=LPV.n;
+  const g=P.grid, n=DRUG.n;
   const gx=P.x, gy=P.y, gz=P.z, grad=P.rad, ghyd=P.hyd, gpol=P.pol;
   const head=g.head, next=g.next, cell=g.cell, nx=g.nx, ny=g.ny, nz=g.nz;
   const mnx=g.mnx, mny=g.mny, mnz=g.mnz;
   let e=0;
   for(let i=0;i<n;i++){
     const bx=f[3*i], by=f[3*i+1], bz=f[3*i+2];
-    const Ri=LIG_RAD[i], hi=LIG_HYD[i], pi=LIG_POL[i];
+    const Ri=DRUG.rad[i], hi=DRUG.hydro[i], pi=DRUG.pol[i];
     const a0=Math.floor((bx-mnx)/cell), b0=Math.floor((by-mny)/cell), c0=Math.floor((bz-mnz)/cell);
     for(let a=a0-1;a<=a0+1;a++){ if(a<0||a>=nx) continue;
       for(let b=b0-1;b<=b0+1;b++){ if(b<0||b>=ny) continue;
@@ -1955,10 +2258,10 @@ function scoreFlat(f){
   // intramolecular self-overlap, over pairs more than three bonds apart.
   // Repulsion only: adding the attractive terms here curls the ligand up and
   // measurably worsens the poses, so they are deliberately left out.
-  for(let k=0;k<LPV_INTRA.length;k+=2){
-    const i=LPV_INTRA[k], j=LPV_INTRA[k+1];
+  for(let k=0;k<DRUG.intra.length;k+=2){
+    const i=DRUG.intra[k], j=DRUG.intra[k+1];
     const dx=f[3*j]-f[3*i], dy=f[3*j+1]-f[3*i+1], dz=f[3*j+2]-f[3*i+2];
-    const d=Math.sqrt(dx*dx+dy*dy+dz*dz)-(LIG_RAD[i]+LIG_RAD[j]);
+    const d=Math.sqrt(dx*dx+dy*dy+dz*dz)-(DRUG.rad[i]+DRUG.rad[j]);
     if(d<0) e += 0.840*d*d;
   }
   return e;
@@ -1974,8 +2277,8 @@ function scorePose(coords){
 const DOCK={running:false, left:0, total:0, poses:[], sel:0, rng:null};
 
 function oneRun(rng){
-  const half=params.box/2, S0=P.site, nt=LPV_ROT.length;
-  const buf=new Float32Array(3*LPV.n);
+  const half=params.box/2, S0=P.site, nt=DRUG.rot.length;
+  const buf=new Float32Array(3*DRUG.n);
   const clamp=v=>{
     v[0]=Math.min(S0[0]+half,Math.max(S0[0]-half,v[0]));
     v[1]=Math.min(S0[1]+half,Math.max(S0[1]-half,v[1]));
@@ -2079,7 +2382,7 @@ function dockStep(){
       if(kept.length>=8) break;
     }
     DOCK.poses=kept; DOCK.sel=0;
-    $("dockRun").disabled=false; $("dockRun").textContent="Dock lopinavir";
+    $("dockRun").disabled=false; $("dockRun").textContent=dockLabel();
     $("statusBadge").textContent="docked";
     showDocking();
     refreshExport();
@@ -2115,8 +2418,8 @@ function refCompare(coords){
     const idx=new Map();
     cf.names.forEach((nm,i)=>idx.set(nm,i));
     let sum=0, m=0;
-    for(let i=0;i<LPV.n;i++){
-      const j=idx.get(LPV.name[i]);
+    for(let i=0;i<DRUG.n;i++){
+      const j=idx.get(DRUG.name[i]);
       if(j===undefined) continue;
       sum += (cf.x[j]-coords[i][0])**2 + (cf.y[j]-coords[i][1])**2 + (cf.z[j]-coords[i][2])**2;
       m++;
@@ -2125,7 +2428,7 @@ function refCompare(coords){
     let rx=0,ry=0,rz=0;
     for(let i=0;i<n;i++){rx+=cf.x[i];ry+=cf.y[i];rz+=cf.z[i];}
     rx/=n; ry/=n; rz/=n;
-    const r={label:cf.label, matched:m, total:LPV.n,
+    const r={label:cf.label, matched:m, total:DRUG.n,
              rmsd: m?Math.sqrt(sum/m):null,
              cen: Math.hypot(cx-rx,cy-ry,cz-rz)};
     if(!best) best=r;
@@ -2232,14 +2535,14 @@ function renderProt(){
   // docked pose
   const best=DOCK.poses[DOCK.sel];
   if(best){
-    LPV_BONDS.forEach(([a,b])=>{
+    DRUG.bonds.forEach(([a,b])=>{
       const A=pr(...best.coords[a]), B=pr(...best.coords[b]);
       items.push({z:(A[2]+B[2])/2, t:"bond", A, B});
     });
     best.coords.forEach((bd,i)=>{
       const A=pr(...bd);
-      const col = LPV.el[i]==="N" ? COL.DN : LPV.el[i]==="O" ? COL.DO : COL.D;
-      items.push({z:A[2], t:"atom", A, col, r:LIG_RAD[i]*sc*0.52});
+      const col = DRUG.el[i]==="N" ? COL.DN : DRUG.el[i]==="O" ? COL.DO : COL.D;
+      items.push({z:A[2], t:"atom", A, col, r:DRUG.rad[i]*sc*0.52});
     });
   }
 
@@ -2281,16 +2584,16 @@ function fmtComplex(){
   const best=DOCK.poses[DOCK.sel];
   const L=["REMARK   Receptor: "+P.name,
            "REMARK   Site located by "+P.siteBy,
-           "REMARK   Ligand: lopinavir, 46 heavy atoms, chain L",
-           "REMARK   Ligand geometry from RCSB 1MUI ligand AB1; "+LPV_ROT.length+" rotatable bonds sampled"];
+           "REMARK   "+DRUG.label+", "+DRUG.n+" heavy atoms, chain L",
+           "REMARK   Ligand: "+DRUG.label+" ("+DRUG.source+"); "+DRUG.rot.length+" rotatable bonds sampled"];
   if(best) L.push("REMARK   Docking score "+best.score.toFixed(3)+" (arbitrary units)");
   let n=0;
   for(let i=0;i<P.n;i++)
     L.push(pdbLine(++n, P.aname[i], P.res[i], P.chain[i], P.resi[i], P.x[i], P.y[i], P.z[i], P.el[i]));
   if(best) best.coords.forEach((b,i)=>{
-    L.push("HETATM"+String(++n).padStart(5)+" "+(" "+LPV.name[i]).padEnd(4)+" LPV L   1    "+
+    L.push("HETATM"+String(++n).padStart(5)+" "+(" "+DRUG.name[i]).padEnd(4)+" "+DRUG.res+" L   1    "+
            b[0].toFixed(3).padStart(8)+b[1].toFixed(3).padStart(8)+b[2].toFixed(3).padStart(8)+
-           "  1.00  0.00          "+LPV.el[i].padStart(2));
+           "  1.00  0.00          "+DRUG.el[i].padStart(2));
   });
   L.push("END");
   return L.join("\n");
@@ -2355,7 +2658,7 @@ function fmtReport(){
   }
   L.push("",
     "Method: Monte Carlo with simulated annealing over position, orientation",
-    "and "+LPV_ROT.length+" rotatable bonds, scored with Vina-style terms (two gaussians,",
+    "and "+DRUG.rot.length+" rotatable bonds, scored with Vina-style terms (two gaussians,",
     "repulsion, hydrophobic, hydrogen bond). Ligand geometry is the crystal",
     "conformer of AB1 from 1MUI, but every torsion is randomised at the start",
     "of each run, so the conformation is searched rather than assumed. Bond",
@@ -2383,6 +2686,8 @@ function start(data){
       .forEach(b=>b.setAttribute("aria-pressed", String(b.dataset.v===params.placement)));
     if(data.cam) Object.assign(cam, data.cam);
   }
+  drugInfo();
+  cfgRender();
   syncLabels();
   resize();
   doBuild();

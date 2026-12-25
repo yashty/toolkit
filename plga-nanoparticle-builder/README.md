@@ -5,11 +5,24 @@ stage of a PLGA–Lopinavir nanoparticle molecular dynamics workflow.
 
 Open `index.html` in any browser. Nothing is installed, nothing is uploaded, no network calls are made.
 
+Setups can be saved by name in the browser and copied out as text to share or restore. A loaded
+receptor is not stored in a configuration — reload the PDB after restoring one.
+
 ## Modes
 
 ### 1. Particle
 
-Builds a drug-loaded PLGA nanoparticle.
+Builds a drug-loaded PLGA **core fragment**.
+
+> **Scale.** This is a simulatable piece of a nanoparticle core, not a whole particle. Real
+> lopinavir–PLGA nanoparticles are roughly 140–260 nm, built from 5–139 kDa polymer; an all-atom
+> model of one would run to about 10^9 atoms, which is why model fragments are standard practice
+> for atomistic MD. Mass ratios such as drug loading (% w/w) carry over to the real particle;
+> absolute size and chain count do not. The panel reports "fragment diameter" for this reason.
+>
+> "Drug within core" is likewise a geometric measure of this model — the fraction of drug atoms
+> inside the polymer surface. It is **not** experimental encapsulation efficiency, which describes
+> how much drug ends up in particles during synthesis.
 
 - **Chain builder** — PLGA is constructed atom by atom from internal coordinates (NeRF placement)
   with real ester geometry (C–O 1.35 Å, O–CA 1.44 Å, CA–C 1.52 Å, near-planar ester at ω ≈ 180°)
@@ -21,6 +34,12 @@ Builds a drug-loaded PLGA nanoparticle.
   their mass is distributed over the heavy atoms so the total is the true 628.80 g/mol.
   Per-atom hydrophobicity is derived from connectivity (a carbon bonded to N or O is not
   hydrophobic), so partitioning is driven by the real substitution pattern.
+- **Any other molecule** can be loaded from SDF/MOL (V2000), MOL2 or PDB. Hydrogens are stripped
+  with their mass folded onto the heavy atom they are bonded to, the largest connected fragment is
+  kept, and connectivity, radii, hydrophobicity, rotatable bonds and the intramolecular pair list
+  are all re-derived. SDF and MOL2 carry explicit bond orders, which are used; PDB bonds are
+  derived from covalent radii. The loaded molecule drives packing, membrane partitioning and
+  docking alike.
 - **Packing** — PACKMOL-style rejection sampling into a sphere, with core / random / shell seeding.
 - **Relaxation** — overdamped minimiser: harmonic bonds, soft-sphere repulsion, hydrophobicity-weighted
   cohesion, spherical confinement, evaluated on a linked-cell neighbour list.
@@ -95,6 +114,8 @@ Measured values from actual runs, not targets:
 | Particle | 11.8 % w/w loading, Rg 18.6 Å (4.8 nm equivalent diameter), density 0.76 g/cm³ |
 | Bilayer | P–P thickness 37.6 Å, area per lipid 47.9 Å² at 45 mol% cholesterol, 169 lipids/leaflet |
 | Protease, real 1MUI | top-ranked pose 2.65 Å heavy-atom RMSD from crystal conformer B, 46/46 atoms matched |
+| Protease, real 1HVR | top-ranked pose 12 Å from the crystal position — **fails on this system** |
+| Molecule loading | lopinavir round-trips through SDF and MOL2 at 46 atoms / 15 rotatable bonds; XK263 from 1HVR loads at 46 atoms / 8 rotatable bonds, correctly fewer for a rigid cyclic urea |
 
 On 1MUI every run finds the right pocket and contacts all six reference residues — Asp25, Asp29,
 Asp30, Gly27, Gly48 and Ile50. The all-atom ligand reaches the Asp29/Asp30 hydrogen bonds that the
@@ -107,6 +128,13 @@ RMSD — but raising the run count to 40 finds **lower** scores at **worse** RMS
 the native pose. That is the signature of a scoring-function limitation rather than a search one,
 and it is why the ranking should be treated as a shortlist to inspect rather than a prediction.
 The per-pose RMSD column exists so this is visible instead of hidden.
+
+A second system makes the limitation plainer. Docking XK263 into 1HVR — a different
+protease–inhibitor pair, with the site correctly located on the Asp25 dyad — puts the top pose
+about 12 Å from the crystal position, and every pose in the ranking between 10 and 19 Å. The
+centroid is displaced, so this is not an artefact of name-matched RMSD on a C2-symmetric ligand.
+**The 1MUI result does not generalise.** Treat the ranking as a shortlist to inspect, never as a
+prediction.
 
 ## Limitations
 
