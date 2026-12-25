@@ -1296,6 +1296,30 @@ function relaxStep(){
   S.step++; S.energy=E;
 }
 
+/* Non-bonded interaction energy between the drug and the polymer, using the
+   same terms as the relaxation. Reported per drug heavy atom so systems of
+   different size can be compared. This is the quantity a compatibility study
+   would rank polymers by — see validation/ in the repository for how it
+   performs against published Flory-Huggins orderings. */
+function interactionEnergy(){
+  const N=S.N; if(!N) return null;
+  let e=0, pairs=0, nDrug=0;
+  for(let i=0;i<N;i++) if(S.kind[i]===1) nDrug++;
+  for(let i=0;i<N;i++){
+    if(S.kind[i]!==1) continue;
+    for(let j=0;j<N;j++){
+      if(S.kind[j]!==0) continue;
+      const dx=S.x[j]-S.x[i], dy=S.y[j]-S.y[i], dz=S.z[j]-S.z[i];
+      const d2=dx*dx+dy*dy+dz*dz;
+      if(d2>CUT*CUT||d2<1e-8) continue;
+      const d=Math.sqrt(d2), sgm=(S.r[i]+S.r[j])*0.92;
+      if(d<sgm) e += 4.5*(sgm-d)*(sgm-d);
+      else { e -= 0.16*(1+1.6*S.hydro[i]*S.hydro[j])*(CUT-d)*0.2; pairs++; }
+    }
+  }
+  return {total:e, perDrugAtom: nDrug? e/nDrug : 0, pairs, nDrug};
+}
+
 /* ───────────────────────── metrics ───────────────────────── */
 function metrics(){
   const N=S.N; if(!N) return null;

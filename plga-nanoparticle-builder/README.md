@@ -210,6 +210,25 @@ These are real and they matter if you intend to publish anything downstream.
   annealed. Press *Anneal 500* once or twice, or reduce the confinement radius.
 - The bilayer is a finite restrained patch, not a periodic membrane.
 
+## Validation
+
+`validation/` tests the builder's drug–polymer interaction energy against a
+published Flory–Huggins miscibility ordering (Dalvi et al. 2021, PMC8484083,
+coumarin-6 against PGA / PLGA 25:75 / 50:50 / 75:25 / PLA).
+
+**It does not reproduce the ordering, and the reason matters more than the
+result: the measurement cannot resolve composition differences at all.** The
+seed-to-seed spread is larger than the gaps between compositions — separating
+neighbouring compositions would need 10³–10⁴ replicas each.
+
+An earlier 4-seed run of the same harness looked like near-perfect agreement
+with the published ordering. It was noise. See
+[validation/README.md](validation/README.md), which records that trap, because
+it is the kind of false positive this sort of tool invites.
+
+The practical consequence: use the builder to construct systems, not to rank
+formulations.
+
 ## Running the simulations
 
 `gromacs/` holds a validated pipeline for the systems this tool exports: mdp files for

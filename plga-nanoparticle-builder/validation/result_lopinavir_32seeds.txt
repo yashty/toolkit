@@ -1,0 +1,61 @@
+Validation against Dalvi et al. 2021 (PMC8484083)
+==============================================================================
+molecule      Lopinavir  (46 heavy atoms, M = 628.80)
+protocol      1 chain + 1 molecule, 32 seeds, 1500 relaxation steps
+measured      non-bonded drug–polymer energy per drug heavy atom
+              (more negative = stronger interaction = better compatibility)
+NOTE          not coumarin-6: the published ordering is for coumarin-6
+
+25-mer chains
+------------------------------------------------------------------------------
+  composition          energy/drug atom   std err    spread      rank
+  PGA        (0:100)     -0.3177   ±0.1181   sd 0.668      5
+  PLGA 25:75             -0.4141   ±0.0769   sd 0.435      3
+  PLGA 50:50             -0.4621   ±0.0811   sd 0.459      1
+  PLGA 75:25             -0.4159   ±0.0701   sd 0.397      2
+  PLA      (100:0)       -0.3313   ±0.0709   sd 0.401      4
+
+  best vs runner-up  PLGA 50:50 vs PLGA 75:25: Δ=0.0462, t=0.43 -> WITHIN NOISE
+  pooled sd 0.483 across compositions
+  replicas needed to resolve best vs worst  (Δ=0.1445): n ≈ 90 per composition
+  replicas needed to resolve adjacent ranks (Δ=0.0462): n ≈ 874 per composition
+
+  ranking here      50 > 75 > 25 > 100 > 0  (% lactide, best first)
+  published         50 > 25 > 0 > 75 > 100
+  50:50 optimum?    yes
+  PLA/75:25 worst?  NO
+  glycolide-rich beats lactide-rich?  NO
+
+50-mer chains
+------------------------------------------------------------------------------
+  composition          energy/drug atom   std err    spread      rank
+  PGA        (0:100)     -0.7003   ±0.1077   sd 0.609      1
+  PLGA 25:75             -0.2947   ±0.2055   sd 1.163      5
+  PLGA 50:50             -0.6720   ±0.1173   sd 0.664      2
+  PLGA 75:25             -0.4240   ±0.1381   sd 0.781      3
+  PLA      (100:0)       -0.3776   ±0.1671   sd 0.945      4
+
+  best vs runner-up  PGA        (0:100) vs PLGA 50:50: Δ=0.0283, t=0.18 -> WITHIN NOISE
+  pooled sd 0.856 across compositions
+  replicas needed to resolve best vs worst  (Δ=0.4056): n ≈ 36 per composition
+  replicas needed to resolve adjacent ranks (Δ=0.0283): n ≈ 7341 per composition
+
+  ranking here      0 > 50 > 75 > 100 > 25  (% lactide, best first)
+  published         50 > 25 > 0 > 75 > 100
+  50:50 optimum?    NO
+  PLA/75:25 worst?  NO
+  glycolide-rich beats lactide-rich?  NO
+
+chain-length trend
+------------------------------------------------------------------------------
+  The paper finds shorter chains more compatible (χ rises with chain length).
+  That comparison CANNOT be made with this measurement. Flory–Huggins χ is an
+  intensive quantity built from the mixing energies of pure components; the
+  interaction energy here is extensive in polymer size, so a longer chain gives
+  a larger magnitude for purely geometric reasons. Reported for completeness,
+  not as agreement or disagreement:
+    mean over compositions, 25-mer  -0.3882
+    mean over compositions, 50-mer  -0.4937
+
+==============================================================================
+VERDICT: ordering NOT reproduced
