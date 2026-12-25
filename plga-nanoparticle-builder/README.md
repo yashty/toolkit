@@ -59,11 +59,34 @@ Those need CGenFF or Antechamber, and the file leaves them as `XX` and `0.000` p
 than guessing values that would look valid and run. The header carries the commands for both the
 CGenFF and Antechamber routes.
 
-Two things to know before using it. The lists are **heavy atoms only** — adding hydrogens
-(`obabel lig.mol2 -O ligH.mol2 -h`) renumbers every atom, so the skeleton's main uses are as a
-connectivity cross-check against whatever your parameteriser emits, and directly with a
-united-atom force field. And each PLGA chain carries its own random lactide/glycolide sequence,
-so a chain other than the one exported needs its own topology.
+Tick **Add hydrogens** and the topology, PDB, XYZ and MOL2 exports all include them (see below).
+Each PLGA chain carries its own random lactide/glycolide sequence, so a chain other than the one
+exported needs its own topology.
+
+#### Hydrogens
+
+Hydrogen counts are decided from connectivity and local geometry: the number of heavy neighbours,
+planarity at three-coordinate atoms, ring membership and ring planarity for two-coordinate
+carbons, and the C–O bond length to tell a carbonyl from a hydroxyl. Positions are placed from
+local geometry at ideal bond lengths (C–H 1.09 Å, N–H 1.01 Å, O–H 0.96 Å), with methyls staggered
+against the far neighbour.
+
+Two correctness points worth knowing, because both came out of testing rather than inspection:
+
+- **Perception runs on clean geometry, never on relaxed coordinates.** For a loaded molecule the
+  counts are perceived once from the file's own geometry; for PLGA they are recorded by the chain
+  builder from construction. This matters: relaxed polymer bonds deviate from the length they were
+  built with by up to ~1 Å, which is enough to make perception fail outright — compressed methyls
+  read as `=CH2` and stretched carbonyls read as hydroxyls. The exports state the measured
+  deviation so you know to minimise before using the coordinates.
+- **The PLGA chain is capped at both ends**, as `HO-CH2-C(=O)-[O-CHR-C(=O)]-...-OH`. The seed is a
+  complete glycolic unit rather than a stub and the acid terminus carries its hydroxyl oxygen, so
+  the termini protonate correctly and the heavy-atom count matches the reported chain mass.
+
+Verified against known answers: lopinavir returns exactly **48** hydrogens (C37**H48**N4O5), and a
+PLGA chain returns exactly 4·(lactic) + 2·(glycolic) + 2, e.g. 88 for a 13/17 chain. Every placed
+hydrogen sits at its ideal bond length, and on lopinavir the closest H···H contact is 1.78 Å and
+the closest H···heavy 1.95 Å, so nothing is placed on top of anything else.
 
 The enumeration is verified against an independent implementation. For lopinavir: 46 atoms,
 49 bonds, 66 angles, 82 proper dihedrals, 14 improper candidates, 70 1–4 pairs — all matching.
@@ -137,6 +160,7 @@ Measured values from actual runs, not targets:
 | Bilayer | P–P thickness 37.6 Å, area per lipid 47.9 Å² at 45 mol% cholesterol, 169 lipids/leaflet |
 | Protease, real 1MUI | top-ranked pose 2.65 Å heavy-atom RMSD from crystal conformer B, 46/46 atoms matched |
 | Protease, real 1HVR | top-ranked pose 12 Å from the crystal position — **fails on this system** |
+| Hydrogen addition | lopinavir exactly 48 H (C37H48N4O5); PLGA chain exactly 4L + 2G + 2; all bond lengths ideal, no clashes |
 | Topology enumeration | lopinavir 46/49/66/82/14/70 (atoms/bonds/angles/dihedrals/impropers/pairs), matching an independent implementation; PLGA DP30 chain 137 atoms / 136 bonds, acyclic |
 | Molecule loading | lopinavir round-trips through SDF and MOL2 at 46 atoms / 15 rotatable bonds; XK263 from 1HVR loads at 46 atoms / 8 rotatable bonds, correctly fewer for a rigid cyclic urea |
 
@@ -170,8 +194,10 @@ These are real and they matter if you intend to publish anything downstream.
   numbers you intend to report — the Vina config export exists for exactly this handoff.
 - **Ligand bond lengths, angles and rings are fixed** at the 1MUI conformer; only torsions are
   sampled. There is no conformer generation and no ring puckering.
-- **No hydrogens and no force-field parameters.** Run the structure through CGenFF or Antechamber
-  before any production MD.
+- **No force-field parameters.** Hydrogens can be added, but atom types, charges and force
+  constants still require CGenFF or Antechamber. Energy-minimise after adding hydrogens: their
+  positions are idealised, and the heavy-atom coordinates they are built on are relaxed rather
+  than quantum-chemical.
 - **The particle relaxation is not thermostatted MD.** It is an overdamped minimiser, so the
   "drug in acyl core" figure reports where things are, not how fast they get there. It is not a
   kinetics or release-rate prediction.

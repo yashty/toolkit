@@ -261,7 +261,7 @@ textarea{
       <div class="metric" style="margin-top:10px">
         <span class="k" id="drugName">Lopinavir</span><span class="v" id="drugMW">628.80 <small>g/mol</small></span>
       </div>
-      <div class="metric"><span class="k">Heavy atoms · rotatable</span><span class="v" id="drugAtoms">46 · 15</span></div>
+      <div class="metric"><span class="k">Atoms · rotatable</span><span class="v" id="drugAtoms">46 + 48H · 15</span></div>
       <p class="hint" id="drugSrc">&nbsp;</p>
       <div class="btn-row" id="drugResetRow" hidden style="margin-top:8px">
         <button class="btn" id="drugReset">Back to lopinavir</button>
@@ -511,6 +511,7 @@ textarea{
         <button type="button" data-v="topol" aria-pressed="false">Topology</button>
         <button type="button" data-v="mol2" aria-pressed="false">MOL2</button>
       </div>
+      <label class="chk" style="margin:9px 0 7px"><input type="checkbox" id="addH"> Add hydrogens</label>
       <textarea id="out" readonly spellcheck="false" aria-label="Export file contents"></textarea>
       <div class="btn-row">
         <button class="btn" id="copy">Copy to clipboard</button>
@@ -520,8 +521,9 @@ textarea{
         coordinates from ester-bond internal coordinates. Lopinavir is the <b>all-atom heavy-atom
         structure</b> (46 atoms, C<sub>37</sub>N<sub>4</sub>O<sub>5</sub>) taken from the crystal
         conformer of ligand AB1 in <a href="https://www.rcsb.org/structure/1MUI">1MUI</a>.
-        Hydrogens are absent and no force-field parameters are generated — run the structure
-        through CGenFF or Antechamber before any production MD.
+        Exports can add hydrogens, placed at ideal bond lengths from stored valences. No
+        force-field parameters are generated — run the structure through CGenFF or Antechamber,
+        and energy-minimise, before any production MD.
       </div>
     </div>
   </section>
@@ -646,18 +648,26 @@ function place(A,B,C,r,theta,phi){
    R = CH3 for lactic units, H (omitted) for glycolic units.           */
 function buildChain(dp, fracLactide, rng){
   const atoms=[], bonds=[];
-  const push=(el,xyz,res,name,rad,mass)=>{atoms.push({el,p:xyz,res,name,rad,mass});return atoms.length-1;};
+  const push=(el,xyz,res,name,rad,mass,h)=>{
+    atoms.push({el,p:xyz,res,name,rad,mass,h:h||0}); return atoms.length-1;
+  };
 
-  // seed three backbone atoms: O(ester) – CA – C
-  let iO = push("O",[0,0,0],"SEED","O",1.52,16);
-  let iCA= push("C",[1.44,0,0],"SEED","CA",1.70,12);
-  let iC = push("C",[1.95,1.43,0],"SEED","C",1.70,12);
+  // The chain is built as HO-CH2-C(=O)-[O-CHR-C(=O)]-...-OH, so the seed is a
+  // complete glycolic unit rather than a stub and both termini are real.
+  // Hydrogen counts are recorded here, from construction, because perceiving
+  // them later from relaxed coordinates is unreliable.
+  let iO = push("O",[0,0,0],"GLY","O",1.52,16,1);        // hydroxyl terminus
+  let iCA= push("C",[1.44,0,0],"GLY","CA",1.70,12,2);    // CH2
+  let iC = push("C",[1.95,1.43,0],"GLY","C",1.70,12,0);
   bonds.push([iO,iCA],[iCA,iC]);
+  const pSeedOD = place([0,0,0],[1.44,0,0],[1.95,1.43,0], 1.21, 125, 0);
+  const iOD = push("O", pSeedOD, "GLY", "OD", 1.52, 16, 0);
+  bonds.push([iC,iOD]);
 
   let prevO=iO, prevCA=iCA, prevC=iC;
-  let nLac=0, nGly=0;
+  let nLac=0, nGly=1;
 
-  for(let u=0; u<dp; u++){
+  for(let u=0; u<dp-1; u++){
     const isLac = rng() < fracLactide;
     const res = isLac ? "LAC" : "GLY";
     let okO,okCA,okC,pO,pCA,pC;
@@ -681,26 +691,33 @@ function buildChain(dp, fracLactide, rng){
       if(attempt===24){/* accept the strained one; relaxation will fix it */}
     }
 
-    okO  = push("O", pO,  res, "O",  1.52, 16);
-    okCA = push("C", pCA, res, "CA", 1.70, 12);
-    okC  = push("C", pC,  res, "C",  1.70, 12);
+    okO  = push("O", pO,  res, "O",  1.52, 16, 0);
+    okCA = push("C", pCA, res, "CA", 1.70, 12, isLac?1:2);
+    okC  = push("C", pC,  res, "C",  1.70, 12, 0);
     bonds.push([prevC,okO],[okO,okCA],[okCA,okC]);
 
     // carbonyl oxygen on C (sp2, in-plane)
     const pOD = place(pO, pCA, pC, 1.21, 125, 0);
-    const okOD = push("O", pOD, res, "OD", 1.52, 16);
+    const okOD = push("O", pOD, res, "OD", 1.52, 16, 0);
     bonds.push([okC,okOD]);
 
     // methyl branch for lactic units
     if(isLac){
       const pCB = place(atoms[prevC].p, pO, pCA, 1.52, 110, 115);
-      const okCB = push("CB", pCB, res, "CB", 1.80, 15);
+      const okCB = push("CB", pCB, res, "CB", 1.80, 15, 3);
       bonds.push([okCA,okCB]);
       nLac++;
     } else nGly++;
 
     prevO=okO; prevCA=okCA; prevC=okC;
   }
+  // cap the acid end: the last carbonyl carbon gains its hydroxyl oxygen, so
+  // the chain reads as HO-[...]-COOH and both termini protonate correctly.
+  // This is the heavy atom the + H2O in the mass already accounted for.
+  const pOXT = place(atoms[prevO].p, atoms[prevCA].p, atoms[prevC].p, 1.34, 112, 180);
+  const okOXT = push("O", pOXT, "TER", "OXT", 1.52, 16, 1);
+  bonds.push([prevC, okOXT]);
+
   const mass = nLac*M_LACTIC + nGly*M_GLYCOL + 18.02; // + terminal H2O
   return {atoms,bonds,mass,nLac,nGly};
 }
@@ -835,7 +852,7 @@ function buildLigand(def){
     label: def.label||"Ligand",
     source: def.source||"loaded file",
     res: (def.res||"LIG").slice(0,4),
-    nH: def.nH!==undefined ? def.nH : null,
+    nH: def.nH!==undefined ? def.nH : null, nHper:null,
     name: atoms.map(a=>a[0]), el,
     x: Float32Array.from(atoms.map(a=>a[2])),
     y: Float32Array.from(atoms.map(a=>a[3])),
@@ -853,10 +870,16 @@ const LOPINAVIR = {label:"Lopinavir", source:"RCSB 1MUI ligand AB1", res:"LPV",
 let DRUG=null, _cX,_cY,_cZ,_flat,_flat2;
 function setDrug(def){
   DRUG=buildLigand(def);
+  // perceived once here, where the geometry is the file's own and undistorted
+  const pr=protonate(DRUG.name, DRUG.el, DRUG.x, DRUG.y, DRUG.z,
+                     DRUG.bonds.map(b=>[b[0],b[1],b[2]||1]));
+  DRUG.nHper=[]; DRUG.nH=pr.nH;
+  for(let i=0;i<DRUG.n;i++) DRUG.nHper[i]=0;
+  for(let i=pr.heavy;i<pr.names.length;i++) DRUG.nHper[pr.parent[i]]++;
   _cX=new Float32Array(DRUG.n); _cY=new Float32Array(DRUG.n); _cZ=new Float32Array(DRUG.n);
   _flat=new Float32Array(3*DRUG.n); _flat2=new Float32Array(3*DRUG.n);
 }
-setDrug(LOPINAVIR);
+// setDrug runs below, once protonate and its vector helpers are defined
 
 /* ───────── molecule file parsers: SDF/MOL, MOL2, PDB ───────── */
 function elemOf(sym){
@@ -972,6 +995,7 @@ function drugTemplate(){
   return DRUG.name.map((nm,i)=>({
     el:DRUG.el[i], name:nm, res:DRUG.res,
     mass:DRUG.mass[i], rad:DRUG.rad[i], hydro:DRUG.hydro[i],
+    h: DRUG.nHper ? DRUG.nHper[i] : 0,
     p:[DRUG.x[i],DRUG.y[i],DRUG.z[i]]
   }));
 }
@@ -1003,6 +1027,7 @@ const S = {
   bonds:[], bondR0:[], bonded:null,
   step:0, energy:0, wall:26, polyMass:0, drugMass:0,
   nChains:0, nDrugs:0, mn:0, built:false,
+  hcount:null,
   hasMem:false, patch:90, nLeaf:0, cholPct:45, lipidCounts:{}, dock:false
 };
 
@@ -1016,7 +1041,7 @@ function buildSystem(){
   const R = params.radius;
   const withMem = params.mode==="mem";
 
-  const X=[],Y=[],Z=[],Rr=[],M=[],K=[],C=[],MOL=[],RES=[],NAME=[],EL=[],HY=[],GR=[],ZR=[],Z0=[],LF=[];
+  const X=[],Y=[],Z=[],Rr=[],M=[],K=[],C=[],MOL=[],RES=[],NAME=[],EL=[],HY=[],GR=[],ZR=[],Z0=[],LF=[],HC=[];
   const bonds=[];
   let polyMass=0, drugMass=0, mnSum=0, mol=0, counts={};
 
@@ -1030,7 +1055,7 @@ function buildSystem(){
       RES.push(a.res); NAME.push(a.name); EL.push(a.el==="CB"?"C":a.el);
       MOL.push(mol);
       HY.push(a.hydro!==undefined ? a.hydro : (a.el==="O"?0:1));
-      ZR.push(a.zrest||0); Z0.push(pz); LF.push(a.leaf||0);
+      ZR.push(a.zrest||0); Z0.push(pz); LF.push(a.leaf||0); HC.push(a.h||0);
       let col;
       if(group===1) col = a.res==="CHL1" ? COL.CH
                         : (a.hydro ? COL.PT : (a.name==="PO4" ? COL.PP : COL.PH));
@@ -1125,6 +1150,7 @@ function buildSystem(){
   S.res=RES; S.name=NAME; S.el=EL;
   S.group=Uint8Array.from(GR); S.hydro=Float32Array.from(HY);
   S.zrest=Uint8Array.from(ZR); S.z0=Float32Array.from(Z0); S.leaf=Int8Array.from(LF);
+  S.hcount=Uint8Array.from(HC);
   S.bonds=bonds;
   S.bondR0=bonds.map(b=>Math.hypot(S.x[b[0]]-S.x[b[1]], S.y[b[0]]-S.y[b[1]], S.z[b[0]]-S.z[b[1]]));
   const set=new Set(); bonds.forEach(b=>{set.add(b[0]*100000+b[1]); set.add(b[1]*100000+b[0]);});
@@ -1483,28 +1509,41 @@ function fmtPDB(){
            "REMARK   Chain A = nanoparticle, chain B = bilayer (CG lipids)",
            "REMARK   CHARMM-style 4-character residue names in columns 18-21"];
   if(S.hasMem) L.push("REMARK   Bilayer patch "+S.patch+" x "+S.patch+" A, "+S.nLeaf+" lipids per leaflet");
+  const H=addHOn()?systemWithH():null;
+  if(H) L.push("REMARK   "+(H.names.length-H.heavy)+" hydrogens added from stored valences",
+               "REMARK   Relaxed bond lengths deviate from ideal by up to "+bondStrain().toFixed(2)+" A");
+  const N = H ? H.names.length : S.N;
+  const gx = H ? H.X : S.x, gy = H ? H.Y : S.y, gz = H ? H.Z : S.z;
   let n=0;
-  for(let i=0;i<S.N;i++){
+  for(let i=0;i<N;i++){
+    const src = (H && i>=H.heavy) ? H.parent[i] : i;
+    const el  = H ? H.els[i] : (S.kind[i]===1?"C":S.el[i]);
+    const nm  = ((H?H.names[i]:S.name[i])+"   ").slice(0,4);
     n++;
-    const name=(S.name[i]+"   ").slice(0,4);
     L.push(
-      "ATOM  "+String(n).padStart(5)+" "+name.padEnd(4)+" "+
-      S.res[i].slice(0,4).padEnd(4)+(S.group[i]===1?"B":"A")+
-      String(S.mol[i]+1).padStart(4)+"    "+
-      S.x[i].toFixed(3).padStart(8)+S.y[i].toFixed(3).padStart(8)+S.z[i].toFixed(3).padStart(8)+
-      "  1.00  0.00          "+(S.kind[i]===1?"C":S.el[i]).padStart(2)
+      "ATOM  "+String(n).padStart(5)+" "+nm.padEnd(4)+" "+
+      S.res[src].slice(0,4).padEnd(4)+(S.group[src]===1?"B":"A")+
+      String(S.mol[src]+1).padStart(4)+"    "+
+      gx[i].toFixed(3).padStart(8)+gy[i].toFixed(3).padStart(8)+gz[i].toFixed(3).padStart(8)+
+      "  1.00  0.00          "+el.padStart(2)
     );
   }
   L.push("END");
   return L.join("\n");
 }
 function fmtXYZ(){
-  const L=[String(S.N),
+  const H=addHOn()?systemWithH():null;
+  const N = H ? H.names.length : S.N;
+  const gx = H ? H.X : S.x, gy = H ? H.Y : S.y, gz = H ? H.Z : S.z;
+  const L=[String(N),
     "PLGA"+params.ratio+"/"+(100-params.ratio)+" DP"+params.dp+" x"+params.chains+
-    " + "+params.drugs+" LPV  Rg="+(metricsCache?metricsCache.Rg.toFixed(2):"?")+" A"];
-  for(let i=0;i<S.N;i++)
-    L.push((S.kind[i]===1?"Ar":S.el[i]).padEnd(3)+
-      S.x[i].toFixed(4).padStart(11)+S.y[i].toFixed(4).padStart(11)+S.z[i].toFixed(4).padStart(11));
+    " + "+params.drugs+" "+DRUG.res+(H?" +"+(N-H.heavy)+"H":"")+
+    "  Rg="+(metricsCache?metricsCache.Rg.toFixed(2):"?")+" A"];
+  for(let i=0;i<N;i++){
+    const el = H ? H.els[i] : S.el[i];
+    L.push(el.padEnd(3)+
+      gx[i].toFixed(4).padStart(11)+gy[i].toFixed(4).padStart(11)+gz[i].toFixed(4).padStart(11));
+  }
   return L.join("\n");
 }
 function fmtPackmol(){
@@ -1598,6 +1637,207 @@ The composition approximates HIV-1 envelope lipidomics (cholesterol- and
 sphingomyelin-rich raft domains); confirm against your own source before
 you publish. CHARMM-GUI itself builds the all-atom structure.
 `;
+}
+
+/* ───────── hydrogen addition ─────────
+   Counts come from connectivity and local geometry, not from guesswork: the
+   number of heavy neighbours, planarity at three-coordinate atoms, ring
+   membership and ring planarity for two-coordinate carbons, and the C–O bond
+   length to tell a carbonyl from a hydroxyl. Validated against lopinavir,
+   where it returns exactly the 48 hydrogens of C37H48N4O5. */
+const H_LEN={C:1.09,N:1.01,O:0.96,S:1.34};
+const sub3=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+const cross3=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const len3=a=>Math.hypot(a[0],a[1],a[2]);
+const unit3=a=>{const n=len3(a)||1;return [a[0]/n,a[1]/n,a[2]/n];};
+const perp3=a=>{
+  const t=Math.abs(a[0])<0.9 ? [1,0,0] : [0,1,0];
+  return unit3(cross3(a,t));
+};
+
+function protonate(names, els, X, Y, Z, bonds, nHOverride){
+  const n=names.length;
+  const adj=Array.from({length:n},()=>[]);
+  bonds.forEach(b=>{ adj[b[0]].push(b[1]); adj[b[1]].push(b[0]); });
+  const pos=i=>[X[i],Y[i],Z[i]];
+  const dist=(i,j)=>Math.hypot(X[i]-X[j],Y[i]-Y[j],Z[i]-Z[j]);
+
+  // ring bonds are the non-bridges; ring systems are their components
+  const disc=new Int32Array(n).fill(-1), low=new Int32Array(n);
+  const bridge=new Set(); let timer=0;
+  for(let root=0;root<n;root++){
+    if(disc[root]!==-1) continue;
+    const st=[[root,-1,0]];
+    while(st.length){
+      const fr=st[st.length-1], u=fr[0], pa=fr[1];
+      if(disc[u]===-1){ disc[u]=low[u]=timer++; }
+      if(fr[2]<adj[u].length){
+        const v=adj[u][fr[2]++];
+        if(v===pa) continue;
+        if(disc[v]===-1) st.push([v,u,0]);
+        else low[u]=Math.min(low[u],disc[v]);
+      } else {
+        st.pop();
+        if(pa!==-1){
+          low[pa]=Math.min(low[pa],low[u]);
+          if(low[u]>disc[pa]) bridge.add(Math.min(u,pa)*100000+Math.max(u,pa));
+        }
+      }
+    }
+  }
+  const radj=Array.from({length:n},()=>[]);
+  bonds.forEach(b=>{
+    if(bridge.has(Math.min(b[0],b[1])*100000+Math.max(b[0],b[1]))) return;
+    radj[b[0]].push(b[1]); radj[b[1]].push(b[0]);
+  });
+  const sysOf=new Int32Array(n).fill(-1);
+  const systems=[];
+  for(let i=0;i<n;i++){
+    if(sysOf[i]!==-1 || !radj[i].length) continue;
+    const id=systems.length, mem=[i]; sysOf[i]=id;
+    const q=[i];
+    while(q.length){
+      const u=q.pop();
+      for(const v of radj[u]) if(sysOf[v]===-1){ sysOf[v]=id; mem.push(v); q.push(v); }
+    }
+    systems.push(mem);
+  }
+  const sysPlanar=systems.map(mem=>{
+    const c=[0,0,0];
+    mem.forEach(i=>{c[0]+=X[i];c[1]+=Y[i];c[2]+=Z[i];});
+    c[0]/=mem.length; c[1]/=mem.length; c[2]/=mem.length;
+    let best=null, bn=0;
+    for(let a=0;a<mem.length;a++)
+      for(let b=a+1;b<mem.length;b++){
+        const nv=cross3(sub3(pos(mem[a]),c), sub3(pos(mem[b]),c));
+        const m=len3(nv);
+        if(m>bn){ bn=m; best=[nv[0]/m,nv[1]/m,nv[2]/m]; }
+      }
+    if(!best) return false;
+    let dev=0;
+    mem.forEach(i=>{
+      const v=sub3(pos(i),c);
+      dev=Math.max(dev, Math.abs(v[0]*best[0]+v[1]*best[1]+v[2]*best[2]));
+    });
+    return dev<0.35;
+  });
+  const aromatic=i=>sysOf[i]!==-1 && sysPlanar[sysOf[i]];
+
+  const oop=i=>{                       // how far atom i sits out of its three neighbours' plane
+    if(adj[i].length!==3) return 0;
+    const v=adj[i].map(j=>sub3(pos(j),pos(i)));
+    const nv=unit3(cross3(v[0],v[1]));
+    return Math.abs(nv[0]*v[2][0]+nv[1]*v[2][1]+nv[2]*v[2][2]);
+  };
+
+  const nH=new Int8Array(n);
+  if(nHOverride){ for(let i=0;i<n;i++) nH[i]=nHOverride[i]|0; }
+  else for(let i=0;i<n;i++){
+    const deg=adj[i].length, e=els[i];
+    let h=0;
+    if(e==="C"){
+      if(deg>=4) h=0;
+      else if(deg===3) h = oop(i)<0.45 ? 0 : 1;
+      else if(deg===2) h = aromatic(i) ? 1 : 2;
+      else if(deg===1) h = dist(i,adj[i][0])<1.42 ? 2 : 3;
+    } else if(e==="N"){
+      if(deg>=3) h=0;
+      else if(deg===2) h = aromatic(i) ? 0 : 1;
+      else if(deg===1) h=2;
+    } else if(e==="O"){
+      if(deg>=2) h=0;
+      else if(deg===1) h = dist(i,adj[i][0])<1.30 ? 0 : 1;   // carbonyl vs hydroxyl
+    } else if(e==="S"){
+      h = deg>=2 ? 0 : 1;
+    }
+    nH[i]=h;
+  }
+
+  const oNames=names.slice(), oEls=els.slice();
+  const oX=Array.from(X), oY=Array.from(Y), oZ=Array.from(Z);
+  const oBonds=bonds.map(b=>[b[0],b[1],b[2]||1]);
+  const parent=new Array(n).fill(-1);
+  const SUF="ABCD";
+
+  for(let i=0;i<n;i++){
+    const k=nH[i]; if(!k) continue;
+    const L=H_LEN[els[i]]||1.09;
+    const v=adj[i].map(j=>unit3(sub3(pos(j),pos(i))));
+    const dirs=[];
+    if(adj[i].length===3){
+      dirs.push(unit3([-(v[0][0]+v[1][0]+v[2][0]), -(v[0][1]+v[1][1]+v[2][1]), -(v[0][2]+v[1][2]+v[2][2])]));
+    } else if(adj[i].length===2){
+      const bis=unit3([-(v[0][0]+v[1][0]), -(v[0][1]+v[1][1]), -(v[0][2]+v[1][2])]);
+      if(k===1) dirs.push(bis);
+      else {
+        const w=unit3(cross3(v[0],v[1]));
+        const c=Math.cos(54.75*Math.PI/180), sN=Math.sin(54.75*Math.PI/180);
+        dirs.push(unit3([bis[0]*c+w[0]*sN, bis[1]*c+w[1]*sN, bis[2]*c+w[2]*sN]));
+        dirs.push(unit3([bis[0]*c-w[0]*sN, bis[1]*c-w[1]*sN, bis[2]*c-w[2]*sN]));
+      }
+    } else if(adj[i].length===1){
+      const ax=[-v[0][0],-v[0][1],-v[0][2]];
+      const cone=(k===2 && els[i]==="C") ? 30 : 70.5;     // sp2 =CH2 vs sp3
+      const c=Math.cos(cone*Math.PI/180), sN=Math.sin(cone*Math.PI/180);
+      let p1=perp3(ax);
+      const nb=adj[adj[i][0]].filter(t=>t!==i);           // stagger against the far neighbour
+      if(nb.length){
+        const ref=sub3(pos(nb[0]),pos(adj[i][0]));
+        const proj=[ref[0]-ax[0]*(ref[0]*ax[0]+ref[1]*ax[1]+ref[2]*ax[2]),
+                    ref[1]-ax[1]*(ref[0]*ax[0]+ref[1]*ax[1]+ref[2]*ax[2]),
+                    ref[2]-ax[2]*(ref[0]*ax[0]+ref[1]*ax[1]+ref[2]*ax[2])];
+        if(len3(proj)>1e-3) p1=unit3(proj);
+      }
+      const p2=unit3(cross3(ax,p1));
+      const step=(k===1)?0:(k===2?180:120);
+      for(let t=0;t<k;t++){
+        const a=(60+step*t)*Math.PI/180;
+        const rp=[p1[0]*Math.cos(a)+p2[0]*Math.sin(a),
+                  p1[1]*Math.cos(a)+p2[1]*Math.sin(a),
+                  p1[2]*Math.cos(a)+p2[2]*Math.sin(a)];
+        dirs.push(unit3([ax[0]*c+rp[0]*sN, ax[1]*c+rp[1]*sN, ax[2]*c+rp[2]*sN]));
+      }
+    }
+    const base="H"+(names[i]||"").replace(/^[A-Za-z]+/,"");
+    for(let t=0;t<k && t<dirs.length;t++){
+      const idx=oNames.length;
+      oNames.push((k>1 ? base+SUF[t] : base).slice(0,4) || ("H"+idx));
+      oEls.push("H");
+      oX.push(X[i]+dirs[t][0]*L); oY.push(Y[i]+dirs[t][1]*L); oZ.push(Z[i]+dirs[t][2]*L);
+      oBonds.push([i, idx, 1]);
+      parent.push(i);
+    }
+  }
+  let total=0; for(let i=0;i<n;i++) total+=nH[i];
+  return {names:oNames, els:oEls, X:oX, Y:oY, Z:oZ, bonds:oBonds, nH:total, heavy:n, parent};
+}
+
+setDrug(LOPINAVIR);
+
+/* Largest deviation of any polymer bond from the length it was built with.
+   Relaxation stretches bonds, which is worth stating in an exported file. */
+function bondStrain(){
+  let m=0;
+  for(let i=0;i<S.bonds.length;i++){
+    const a=S.bonds[i][0], b=S.bonds[i][1];
+    if(S.group[a]!==0) continue;
+    const d=Math.hypot(S.x[a]-S.x[b], S.y[a]-S.y[b], S.z[a]-S.z[b]);
+    const dev=Math.abs(d-S.bondR0[i]);
+    if(dev>m) m=dev;
+  }
+  return m;
+}
+function systemWithH(){
+  const names=[], els=[];
+  for(let i=0;i<S.N;i++){ names.push(S.name[i]); els.push(S.el[i]); }
+  return protonate(names, els, S.x, S.y, S.z,
+                   S.bonds.map(b=>[b[0],b[1]]), S.hcount);
+}
+function addHOn(){ const e=document.getElementById("addH"); return !!(e && e.checked); }
+
+function drugWithH(){
+  return protonate(DRUG.name, DRUG.el, DRUG.x, DRUG.y, DRUG.z,
+                   DRUG.bonds.map(b=>[b[0],b[1],b[2]||1]), DRUG.nHper);
 }
 
 /* ───────── topology skeleton ─────────
@@ -1695,7 +1935,11 @@ function topologyBlock(title, resname, names, els, bonds){
 function fmtTopology(){
   const blocks=[], summary=[];
 
-  const d=topologyBlock("drug", DRUG.res, DRUG.name, DRUG.el, DRUG.bonds.map(b=>[b[0],b[1]]));
+  const withH=addHOn();
+  const dh = withH ? drugWithH() : null;
+  const d = withH
+    ? topologyBlock("drug", DRUG.res, dh.names, dh.els, dh.bonds.map(b=>[b[0],b[1]]))
+    : topologyBlock("drug", DRUG.res, DRUG.name, DRUG.el, DRUG.bonds.map(b=>[b[0],b[1]]));
   blocks.push("; ===== "+DRUG.label+" ("+DRUG.source+") =====\n"+d.text);
   summary.push("  "+DRUG.label.padEnd(22)+JSON.stringify(d.counts).replace(/[{}"]/g,""));
 
@@ -1707,9 +1951,15 @@ function fmtTopology(){
       const map=new Map(); idx.forEach((g,k)=>map.set(g,k));
       const lb=S.bonds.filter(b=>map.has(b[0])&&map.has(b[1]))
                       .map(b=>[map.get(b[0]),map.get(b[1])]);
-      const names=idx.map((g,k)=>S.name[g]+(k+1));
-      const els=idx.map(g=>S.el[g]);
-      const c=topologyBlock("plga", "PLG", names, els, lb);
+      let names=idx.map((g,k)=>S.name[g]+(k+1));
+      let els=idx.map(g=>S.el[g]);
+      let cb=lb;
+      if(withH){
+        const ph=protonate(names, els, idx.map(g=>S.x[g]), idx.map(g=>S.y[g]),
+                           idx.map(g=>S.z[g]), lb, idx.map(g=>S.hcount[g]));
+        names=ph.names; els=ph.els; cb=ph.bonds.map(b=>[b[0],b[1]]);
+      }
+      const c=topologyBlock("plga", "PLG", names, els, cb);
       blocks.push("; ===== PLGA chain 1 of "+S.nChains+" =====\n"+c.text);
       summary.push("  "+("PLGA chain 1").padEnd(22)+JSON.stringify(c.counts).replace(/[{}"]/g,""));
     }
@@ -1729,12 +1979,18 @@ function fmtTopology(){
 ";   them: a plausible-looking wrong parameter is worse than a missing one,",
 ";   because GROMACS will happily run with it.",
 ";",
-"; HYDROGENS ARE NOT INCLUDED",
-";   These are heavy atoms only. Add hydrogens before all-atom parameterisation",
-";   (obabel lig.mol2 -O ligH.mol2 -h), which renumbers every atom. Use this",
-";   file as a connectivity cross-check against what your parameteriser emits,",
-";   or directly with a united-atom force field.",
-";",
+...(addHOn()
+  ? ["; HYDROGENS ARE INCLUDED",
+     ";   Counts come from stored valences, not from the relaxed coordinates,",
+     ";   which are distorted: polymer bonds deviate from the length they were",
+     ";   built with by up to "+(S.built?bondStrain().toFixed(2):"?")+" A. Positions are placed from local",
+     ";   geometry at ideal bond lengths. Run an energy minimisation before use.",
+     ";"]
+  : ["; HYDROGENS ARE NOT INCLUDED",
+     ";   Tick \"Add hydrogens\" to include them. Without them this is a heavy-atom",
+     ";   skeleton, useful as a connectivity cross-check or with a united-atom",
+     ";   force field.",
+     ";"]),
 "; HOW TO FINISH IT",
 ";   1. Take the MOL2 export from the tab next to this one and add hydrogens.",
 ";   2. CGenFF:      upload to cgenff.com, or run cgenff lig.mol2, then",
@@ -1755,6 +2011,25 @@ function fmtTopology(){
 }
 
 function fmtMOL2(){
+  if(addHOn()){
+    const h=drugWithH();
+    const L=["# Written by the PLGA nanoparticle builder",
+             "# "+DRUG.label+" - "+DRUG.source,
+             "# "+(h.names.length-h.heavy)+" hydrogens added; ready for CGenFF or Antechamber",
+             "@<TRIPOS>MOLECULE", DRUG.label.replace(/\s+/g,"_"),
+             h.names.length+" "+h.bonds.length+" 1 0 0", "SMALL", "NO_CHARGES", "",
+             "@<TRIPOS>ATOM"];
+    for(let i=0;i<h.names.length;i++)
+      L.push(String(i+1).padStart(7)+" "+h.names[i].padEnd(8)+
+             h.X[i].toFixed(4).padStart(10)+h.Y[i].toFixed(4).padStart(10)+
+             h.Z[i].toFixed(4).padStart(10)+" "+
+             (h.els[i].charAt(0)+h.els[i].slice(1).toLowerCase()).padEnd(6)+
+             " 1 "+DRUG.res+"      0.0000");
+    L.push("@<TRIPOS>BOND");
+    h.bonds.forEach((q,i)=>L.push(String(i+1).padStart(6)+String(q[0]+1).padStart(6)+
+                                  String(q[1]+1).padStart(6)+"    "+(q[2]||1)));
+    return L.join("\n")+"\n";
+  }
   const n=DRUG.n, b=DRUG.bonds;
   const L=["# Written by the PLGA nanoparticle builder",
            "# "+DRUG.label+" - "+DRUG.source,
@@ -1974,6 +2249,7 @@ $("dock").addEventListener("click", ()=>{
 });
 segment($("fmt"),  v=>{ currentFmt=v; refreshExport(); });
 segment($("fmt2"), v=>{ currentFmt=v; refreshExport(); });
+$("addH").addEventListener("change", refreshExport);
 
 $("pdbFile").addEventListener("change", async e=>{
   const f=e.target.files && e.target.files[0];
@@ -2017,7 +2293,7 @@ let customDrug=null;
 function drugInfo(){
   $("drugName").textContent = DRUG.label;
   $("drugMW").innerHTML     = DRUG.mw.toFixed(2)+' <small>g/mol</small>';
-  $("drugAtoms").textContent= DRUG.n+" · "+DRUG.rot.length;
+  $("drugAtoms").textContent= DRUG.n+" + "+(DRUG.nH||0)+"H · "+DRUG.rot.length;
   const h = DRUG.nH ? DRUG.nH+" hydrogens folded into the heavy-atom masses"
                     : "no hydrogens in the file — mass is heavy atoms only";
   $("drugSrc").textContent  = DRUG.source+" · "+h;
