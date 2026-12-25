@@ -79,6 +79,11 @@ Two correctness points worth knowing, because both came out of testing rather th
   built with by up to ~1 Å, which is enough to make perception fail outright — compressed methyls
   read as `=CH2` and stretched carbonyls read as hydroxyls. The exports state the measured
   deviation so you know to minimise before using the coordinates.
+- **Residue names avoid collisions.** PLGA units are `LAC` and `GCL`, and the terminal `OXT`
+  belongs to the final unit. The glycolide unit is deliberately not `GLY`, which is glycine's
+  three-letter code — testing the GROMACS scripts against a protein showed an index selection for
+  the polymer silently picking up 182 glycine atoms. `TER` is avoided likewise, being a PDB record
+  keyword.
 - **The PLGA chain is capped at both ends**, as `HO-CH2-C(=O)-[O-CHR-C(=O)]-...-OH`. The seed is a
   complete glycolic unit rather than a stub and the acid terminus carries its hydroxyl oxygen, so
   the termini protonate correctly and the heavy-atom count matches the reported chain mass.
@@ -204,6 +209,13 @@ These are real and they matter if you intend to publish anything downstream.
 - **Packing density starts low** (~0.5–0.7 g/cm³ against PLGA's real ~1.3) until the system is
   annealed. Press *Anneal 500* once or twice, or reduce the confinement radius.
 - The bilayer is a finite restrained patch, not a periodic membrane.
+
+## Running the simulations
+
+`gromacs/` holds a validated pipeline for the systems this tool exports: mdp files for
+minimisation, NVT, NPT and production (isotropic and semi-isotropic), a driver script, an analysis
+script and a topology template. See [gromacs/README.md](gromacs/README.md), which also records
+what was tested and what could not be.
 
 ## References
 

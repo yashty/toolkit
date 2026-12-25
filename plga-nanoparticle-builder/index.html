@@ -656,12 +656,12 @@ function buildChain(dp, fracLactide, rng){
   // complete glycolic unit rather than a stub and both termini are real.
   // Hydrogen counts are recorded here, from construction, because perceiving
   // them later from relaxed coordinates is unreliable.
-  let iO = push("O",[0,0,0],"GLY","O",1.52,16,1);        // hydroxyl terminus
-  let iCA= push("C",[1.44,0,0],"GLY","CA",1.70,12,2);    // CH2
-  let iC = push("C",[1.95,1.43,0],"GLY","C",1.70,12,0);
+  let iO = push("O",[0,0,0],"GCL","O",1.52,16,1);        // hydroxyl terminus
+  let iCA= push("C",[1.44,0,0],"GCL","CA",1.70,12,2);    // CH2
+  let iC = push("C",[1.95,1.43,0],"GCL","C",1.70,12,0);
   bonds.push([iO,iCA],[iCA,iC]);
   const pSeedOD = place([0,0,0],[1.44,0,0],[1.95,1.43,0], 1.21, 125, 0);
-  const iOD = push("O", pSeedOD, "GLY", "OD", 1.52, 16, 0);
+  const iOD = push("O", pSeedOD, "GCL", "OD", 1.52, 16, 0);
   bonds.push([iC,iOD]);
 
   let prevO=iO, prevCA=iCA, prevC=iC;
@@ -669,7 +669,9 @@ function buildChain(dp, fracLactide, rng){
 
   for(let u=0; u<dp-1; u++){
     const isLac = rng() < fracLactide;
-    const res = isLac ? "LAC" : "GLY";
+    // GCL, not GLY: GLY is glycine, and a glycolide unit sharing that name
+    // silently merges with protein residues in any combined system
+    const res = isLac ? "LAC" : "GCL";
     let okO,okCA,okC,pO,pCA,pC;
 
     // self-avoiding torsion search
@@ -715,7 +717,8 @@ function buildChain(dp, fracLactide, rng){
   // the chain reads as HO-[...]-COOH and both termini protonate correctly.
   // This is the heavy atom the + H2O in the mass already accounted for.
   const pOXT = place(atoms[prevO].p, atoms[prevCA].p, atoms[prevC].p, 1.34, 112, 180);
-  const okOXT = push("O", pOXT, "TER", "OXT", 1.52, 16, 1);
+  // OXT belongs to the final unit; TER is a PDB record keyword, not a residue
+  const okOXT = push("O", pOXT, atoms[prevC].res, "OXT", 1.52, 16, 1);
   bonds.push([prevC, okOXT]);
 
   const mass = nLac*M_LACTIC + nGly*M_GLYCOL + 18.02; // + terminal H2O

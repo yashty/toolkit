@@ -1,0 +1,28 @@
+; Energy minimisation — steepest descent
+; Settings follow the CHARMM36 recommendations, which is what CGenFF output
+; expects. For an Amber/GAFF topology from Antechamber, see the note at the
+; bottom of this file.
+
+integrator              = steep
+emtol                   = 1000.0        ; stop when Fmax < 1000 kJ mol-1 nm-1
+emstep                  = 0.01
+nsteps                  = 50000
+
+nstlist                 = 10
+cutoff-scheme           = Verlet
+pbc                     = xyz
+
+coulombtype             = PME
+rcoulomb                = 1.2
+vdwtype                 = cutoff
+vdw-modifier            = force-switch  ; CHARMM36: switch vdW from 1.0 to 1.2
+rvdw-switch             = 1.0
+rvdw                    = 1.2
+DispCorr                = no            ; CHARMM36 is parameterised without it
+
+; Amber/GAFF instead of CHARMM36:
+;   vdw-modifier        = potential-shift
+;   rvdw-switch         = 0
+;   rvdw                = 1.0
+;   rcoulomb            = 1.0
+;   DispCorr            = EnerPres

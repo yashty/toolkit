@@ -1,0 +1,14 @@
+; Throwaway .tpr for gmx genion. Only needs to be grompp-able.
+integrator              = steep
+emtol                   = 1000.0
+nsteps                  = 1
+nstlist                 = 10
+cutoff-scheme           = Verlet
+pbc                     = xyz
+coulombtype             = PME
+rcoulomb                = 1.2
+vdwtype                 = cutoff
+vdw-modifier            = force-switch
+rvdw-switch             = 1.0
+rvdw                    = 1.2
+DispCorr                = no

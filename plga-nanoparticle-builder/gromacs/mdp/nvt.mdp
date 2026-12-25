@@ -1,0 +1,43 @@
+; NVT equilibration, 100 ps, solute restrained
+; Heats the system to 310 K while the nanoparticle is held in place, so the
+; water relaxes around it rather than the particle being pushed about by it.
+
+define                  = -DPOSRES
+integrator              = md
+dt                      = 0.002
+nsteps                  = 50000         ; 100 ps
+
+nstxout-compressed      = 5000
+nstlog                  = 5000
+nstenergy               = 5000
+compressed-x-grps       = System
+
+continuation            = no
+constraint-algorithm    = lincs
+constraints             = h-bonds
+lincs-iter              = 1
+lincs-order             = 4
+
+cutoff-scheme           = Verlet
+nstlist                 = 20
+pbc                     = xyz
+coulombtype             = PME
+pme-order               = 4
+fourierspacing          = 0.12
+rcoulomb                = 1.2
+vdwtype                 = cutoff
+vdw-modifier            = force-switch
+rvdw-switch             = 1.0
+rvdw                    = 1.2
+DispCorr                = no
+
+tcoupl                  = V-rescale
+tc-grps                 = Solute Solvent
+tau-t                   = 0.1     0.1
+ref-t                   = 310     310
+
+pcoupl                  = no
+
+gen-vel                 = yes
+gen-temp                = 310
+gen-seed                = -1

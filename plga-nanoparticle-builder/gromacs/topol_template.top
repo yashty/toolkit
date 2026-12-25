@@ -1,0 +1,54 @@
+; ============================================================================
+; topol.top template — PLGA nanoparticle with an encapsulated drug
+; ============================================================================
+; The builder generates coordinates and connectivity, NOT force-field
+; parameters. Fill this in with .itp files from CGenFF or Antechamber.
+;
+; CHARMM36 route (matches the mdp files in mdp/):
+;   1. Export the drug as MOL2 with hydrogens from the builder.
+;   2. Upload to cgenff.com (or run cgenff locally) -> drug.str
+;   3. python cgenff_charmm2gmx.py DRUG drug.mol2 drug.str charmm36.ff
+;      -> drug.itp and drug.prm
+;   4. Repeat for one PLGA chain. Each chain has its own random lactide/
+;      glycolide sequence, so either parameterise each chain, or build the
+;      system with a single repeated sequence.
+;   5. Download charmm36 for GROMACS and unpack it beside this file.
+;
+; Amber/GAFF route: use antechamber + parmchk2 + acpype, and switch the vdW
+; settings in the mdp files to the Amber block noted at the bottom of em.mdp.
+; ============================================================================
+
+#include "charmm36.ff/forcefield.itp"
+
+; --- extra parameters produced by cgenff_charmm2gmx.py -----------------------
+#include "drug.prm"
+#include "plga.prm"
+
+; --- molecule definitions ----------------------------------------------------
+#include "plga.itp"
+#include "drug.itp"
+
+; position restraints used by -DPOSRES in nvt.mdp and npt.mdp.
+; Generate with: gmx genrestr -f plga.gro -o posre_plga.itp -fc 1000 1000 1000
+#ifdef POSRES
+#include "posre_plga.itp"
+#include "posre_drug.itp"
+#endif
+
+; --- water and ions ----------------------------------------------------------
+#include "charmm36.ff/tip3p.itp"
+#ifdef POSRES_WATER
+[ position_restraints ]
+    1    1    1000    1000    1000
+#endif
+#include "charmm36.ff/ions.itp"
+
+[ system ]
+PLGA nanoparticle with drug in water
+
+; Counts must match the exported structure exactly, in the same order as the
+; atoms appear in it. gmx solvate and gmx genion append SOL/NA/CL themselves.
+[ molecules ]
+; Compound   #mols
+PLGA         12
+DRUG          5
